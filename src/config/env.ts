@@ -8,14 +8,20 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   MONGODB_URI: z.string().min(1).optional(),
   CLIENT_URL: z.string().url().default('http://localhost:3000'),
-  BETTER_AUTH_SECRET: z.string().min(1).optional(),
-  BETTER_AUTH_URL: z.string().url().optional(),
+  BETTER_AUTH_SECRET: z
+    .string()
+    .min(16, 'BETTER_AUTH_SECRET must be at least 16 characters')
+    .default('medibridge-dev-secret-change-in-production'),
+  BETTER_AUTH_URL: z.string().url().default('http://localhost:5000'),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   IMGBB_API_KEY: z.string().optional(),
+  ADMIN_NAME: z.string().min(1).default('MediBridge Admin'),
+  ADMIN_EMAIL: z.string().email().optional(),
+  ADMIN_PASSWORD: z.string().min(6).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -26,3 +32,10 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+export const isGoogleOAuthConfigured = Boolean(
+  env.GOOGLE_CLIENT_ID &&
+    env.GOOGLE_CLIENT_SECRET &&
+    !env.GOOGLE_CLIENT_ID.startsWith('your-') &&
+    !env.GOOGLE_CLIENT_SECRET.startsWith('your-'),
+);

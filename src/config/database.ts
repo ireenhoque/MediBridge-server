@@ -1,16 +1,74 @@
+import { MongoClient, type Db } from 'mongodb';
 import mongoose from 'mongoose';
-import { env } from './env';
+import { env } from './env.js';
+
+let mongoClient: MongoClient | null = null;
+let mongoDb: Db | null = null;
+let isConnected = false;
+
+export interface DatabaseConnectionResult {
+  client: MongoClient;
+  db: Db;
+}
 
 /**
- * Connects to MongoDB Atlas using Mongoose.
- * Skips connection if MONGODB_URI is not configured in Stage 0 local check.
+ * Connects both the native MongoDB driver (for Better Auth) and Mongoose (for domain models).
+ * Guards against duplicate connections and verifies connectivity with a ping command.
  */
-export async function connectDatabase(): Promise<void> {
-  if (!env.MONGODB_URI) {
-    console.warn('MONGODB_URI is not set. Skipping database connection.');
-    return;
+export async function connectDatabase(uriOverride?: string): Promise<DatabaseConnectionResult> {
+  if (isConnected && mongoClient && mongoDb && mongoose.connection.readyState === 1) {
+    return { client: mongoClient, db: mongoDb };
   }
 
-  await mongoose.connect(env.MONGODB_URI);
-  console.log('Connected to MongoDB');
+  const uri = uriOverride ?? env.MONGODB_URI;
+  if (!uri) {
+    throw new Error('MONGODB_URI is required to connect to MongoDB.');
+  }
+
+  try {
+    if (!mongoClient) {
+      mongoClient = new MongoClient(uri);
+      await mongoClient.connect();
+      mongoDb = mongoClient.db();
+      await mongoDb.command({ ping: 1 });
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(uri);
+    }
+
+    isConnected = true;
+    return { client: mongoClient, db: mongoDb! };
+  } catch (error) {
+    await closeDatabase().catch(() => undefined);
+    throw error;
+  }
+}
+
+export function getMongoClient(): MongoClient {
+  if (!mongoClient) {
+    throw new Error('MongoClient has not been initialized. Call connectDatabase() first.');
+  }
+  return mongoClient;
+}
+
+export function getMongoDb(): Db {
+  if (!mongoDb) {
+    throw new Error('MongoDB database has not been initialized. Call connectDatabase() first.');
+  }
+  return mongoDb;
+}
+
+export async function closeDatabase(): Promise<void> {
+  isConnected = false;
+
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+
+  if (mongoClient) {
+    await mongoClient.close();
+    mongoClient = null;
+    mongoDb = null;
+  }
 }

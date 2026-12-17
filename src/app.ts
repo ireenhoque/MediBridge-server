@@ -1,11 +1,17 @@
+import { toNodeHandler } from 'better-auth/node';
 import cors from 'cors';
 import express, { type Application } from 'express';
-import { env } from './config/env';
-import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
+import type { Db } from 'mongodb';
+import type { AuthInstance } from './config/auth.js';
+import { env } from './config/env.js';
+import { createAuthGuards } from './middlewares/authMiddleware.js';
+import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
+import { createUserRouter } from './modules/users/user.routes.js';
 
-export function createApp(): Application {
+export function createApp(auth: AuthInstance, db: Db): Application {
   const app = express();
 
+  // 1. CORS
   app.use(
     cors({
       origin: env.CLIENT_URL,
@@ -13,8 +19,15 @@ export function createApp(): Application {
     }),
   );
 
+  // 2. Better Auth Express 5 wildcard handler (must precede express.json)
+  app.all('/api/auth/*splat', toNodeHandler(auth));
+
+  // 3. Body parsers
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
+
+  // 4. Application routes
+  const { requireAuth, requireRole } = createAuthGuards(auth, db);
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
@@ -25,7 +38,21 @@ export function createApp(): Application {
     });
   });
 
+  app.use('/api/users', createUserRouter(requireAuth));
+
+  // Role-protected verification routes for foundation & RBAC checks
+  app.get('/api/admin/status', requireAuth, requireRole('admin'), (req, res) => {
+    res.status(200).json({ success: true, data: { role: req.user!.role } });
+  });
+
+  app.get('/api/operator/status', requireAuth, requireRole('operator'), (req, res) => {
+    res.status(200).json({ success: true, data: { role: req.user!.role } });
+  });
+
+  // 5. 404 handler
   app.use(notFoundHandler);
+
+  // 6. Centralized error handler
   app.use(errorHandler);
 
   return app;
