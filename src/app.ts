@@ -29,6 +29,7 @@ import { createStripeGateway, type StripeGateway } from './modules/payments/stri
 import { createReviewRouter } from './modules/reviews/review.routes.js';
 import { createSlotRouter } from './modules/slots/slot.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
+import { createSavedSpecialistRouter } from './modules/wishlist/savedSpecialist.routes.js';
 
 export interface AppDependencies {
   stripeGateway?: StripeGateway;
@@ -85,6 +86,7 @@ export function createApp(
   app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
   app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole));
   app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));
+  app.use('/api/saved-specialists', createSavedSpecialistRouter(requireAuth, requireRole));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));
