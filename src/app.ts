@@ -7,6 +7,11 @@ import { env } from './config/env.js';
 import { createAuthGuards } from './middlewares/authMiddleware.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import {
+  createAdminAppointmentRouter,
+  createAppointmentRouter,
+} from './modules/appointments/appointment.routes.js';
+import { createAvailabilityRouter } from './modules/availability/availability.routes.js';
+import {
   createAdminDepartmentRouter,
   createPublicDepartmentRouter,
 } from './modules/departments/department.routes.js';
@@ -14,6 +19,7 @@ import {
   createAdminDoctorRouter,
   createDoctorRouter,
 } from './modules/doctors/doctor.routes.js';
+import { createSlotRouter } from './modules/slots/slot.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
 
 export function createApp(auth: AuthInstance, db: Db): Application {
@@ -49,10 +55,14 @@ export function createApp(auth: AuthInstance, db: Db): Application {
   app.use('/api/users', createUserRouter(requireAuth));
   app.use('/api/departments', createPublicDepartmentRouter());
   app.use('/api/doctors', createDoctorRouter(requireAuth, requireRole));
+  app.use('/api/availability', createAvailabilityRouter(requireAuth, requireRole));
+  app.use('/api/slots', createSlotRouter(requireAuth, requireRole));
+  app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));
   app.use('/api/admin/doctors', createAdminDoctorRouter(db, requireAuth, requireRole));
+  app.use('/api/admin/appointments', createAdminAppointmentRouter(requireAuth, requireRole));
 
   app.get('/api/admin/status', requireAuth, requireRole('admin'), (req, res) => {
     res.status(200).json({ success: true, data: { role: req.user!.role } });
