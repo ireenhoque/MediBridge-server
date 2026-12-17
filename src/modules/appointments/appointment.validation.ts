@@ -16,6 +16,16 @@ export const updateAppointmentStatusSchema = z.object({
   status: z.enum(APPOINTMENT_STATUSES),
 });
 
+export const updateConsultationSchema = z.object({
+  consultationNotes: z.string().trim().min(3, 'Consultation notes are required.').max(3000),
+  prescription: z
+    .object({
+      medications: z.string().trim().min(2, 'Medications are required.').max(2000),
+      instructions: z.string().trim().min(2, 'Instructions are required.').max(2000),
+    })
+    .optional(),
+});
+
 export const ALLOWED_OPERATOR_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   pending: ['confirmed', 'rejected'],
   confirmed: ['completed', 'cancelled'],

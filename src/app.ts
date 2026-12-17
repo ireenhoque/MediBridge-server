@@ -52,7 +52,7 @@ export function createApp(auth: AuthInstance, db: Db): Application {
     });
   });
 
-  app.use('/api/users', createUserRouter(requireAuth));
+  app.use('/api/users', createUserRouter(db, requireAuth, requireRole));
   app.use('/api/departments', createPublicDepartmentRouter());
   app.use('/api/doctors', createDoctorRouter(requireAuth, requireRole));
   app.use('/api/availability', createAvailabilityRouter(requireAuth, requireRole));

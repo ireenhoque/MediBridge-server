@@ -12,6 +12,7 @@ import {
   ALLOWED_OPERATOR_TRANSITIONS,
   createAppointmentSchema,
   updateAppointmentStatusSchema,
+  updateConsultationSchema,
 } from './appointment.validation.js';
 
 export function createAppointmentRouter(
@@ -304,6 +305,67 @@ export function createAppointmentRouter(
         appointment.status = nextStatus;
         await appointment.save();
 
+        res.status(200).json({ success: true, data: appointment });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Operator: add or update consultation notes & prescription for own confirmed/completed appointment
+  router.patch(
+    '/:id/consultation',
+    requireRole('operator'),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        if (!Types.ObjectId.isValid(id)) {
+          res.status(400).json({ success: false, message: 'Invalid appointment ID.' });
+          return;
+        }
+
+        const parsed = updateConsultationSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            success: false,
+            message: 'Invalid consultation record payload.',
+            errors: parsed.error.flatten().fieldErrors,
+          });
+          return;
+        }
+
+        const appointment = await Appointment.findById(id);
+        if (!appointment) {
+          res.status(404).json({ success: false, message: 'Appointment not found.' });
+          return;
+        }
+
+        if (appointment.doctorUserId !== req.user!.id) {
+          res.status(403).json({
+            success: false,
+            message: 'You can only update consultation records for your own appointments.',
+          });
+          return;
+        }
+
+        if (appointment.status !== 'confirmed' && appointment.status !== 'completed') {
+          res.status(400).json({
+            success: false,
+            message: 'Consultation notes can only be added to confirmed or completed appointments.',
+          });
+          return;
+        }
+
+        appointment.consultationNotes = parsed.data.consultationNotes;
+        if (parsed.data.prescription) {
+          appointment.prescription = {
+            medications: parsed.data.prescription.medications,
+            instructions: parsed.data.prescription.instructions,
+            issuedAt: new Date(),
+          };
+        }
+
+        await appointment.save();
         res.status(200).json({ success: true, data: appointment });
       } catch (error) {
         next(error);

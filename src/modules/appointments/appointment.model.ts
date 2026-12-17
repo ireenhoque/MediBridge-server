@@ -13,6 +13,12 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 export const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export interface IPrescription {
+  medications: string;
+  instructions: string;
+  issuedAt: Date;
+}
+
 export interface IAppointment extends Document {
   patientId: string;
   patientName: string;
@@ -28,6 +34,8 @@ export interface IAppointment extends Document {
   symptoms: string;
   status: AppointmentStatus;
   paymentStatus: PaymentStatus;
+  consultationNotes?: string;
+  prescription?: IPrescription;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -67,6 +75,16 @@ const appointmentSchema = new Schema<IAppointment>(
       enum: PAYMENT_STATUSES,
       default: 'pending',
       required: true,
+    },
+    consultationNotes: { type: String, trim: true, maxlength: 3000 },
+    prescription: {
+      type: {
+        medications: { type: String, required: true, trim: true, maxlength: 2000 },
+        instructions: { type: String, required: true, trim: true, maxlength: 2000 },
+        issuedAt: { type: Date, required: true },
+      },
+      _id: false,
+      required: false,
     },
   },
   { timestamps: true },
