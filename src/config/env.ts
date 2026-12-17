@@ -17,6 +17,12 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_CURRENCY: z
+    .string()
+    .trim()
+    .length(3, 'STRIPE_CURRENCY must be a 3-letter ISO currency code')
+    .transform((v) => v.toLowerCase())
+    .default('bdt'),
   GEMINI_API_KEY: z.string().optional(),
   IMGBB_API_KEY: z.string().optional(),
   ADMIN_NAME: z.string().min(1).default('MediBridge Admin'),
@@ -38,4 +44,9 @@ export const isGoogleOAuthConfigured = Boolean(
     env.GOOGLE_CLIENT_SECRET &&
     !env.GOOGLE_CLIENT_ID.startsWith('your-') &&
     !env.GOOGLE_CLIENT_SECRET.startsWith('your-'),
+);
+
+export const isStripeConfigured = Boolean(
+  env.STRIPE_SECRET_KEY &&
+    !env.STRIPE_SECRET_KEY.includes('your_stripe_secret_key'),
 );

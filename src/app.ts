@@ -19,11 +19,26 @@ import {
   createAdminDoctorRouter,
   createDoctorRouter,
 } from './modules/doctors/doctor.routes.js';
+import {
+  createAdminPaymentRouter,
+  createPaymentRouter,
+  createStripeWebhookHandler,
+} from './modules/payments/payment.routes.js';
+import { createStripeGateway, type StripeGateway } from './modules/payments/stripe.service.js';
 import { createSlotRouter } from './modules/slots/slot.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
 
-export function createApp(auth: AuthInstance, db: Db): Application {
+export interface AppDependencies {
+  stripeGateway?: StripeGateway;
+}
+
+export function createApp(
+  auth: AuthInstance,
+  db: Db,
+  deps: AppDependencies = {},
+): Application {
   const app = express();
+  const stripeGateway = deps.stripeGateway ?? createStripeGateway();
 
   // 1. CORS
   app.use(
@@ -33,10 +48,17 @@ export function createApp(auth: AuthInstance, db: Db): Application {
     }),
   );
 
-  // 2. Better Auth Express 5 wildcard handler (must precede express.json)
+  // 2. Stripe Webhook (raw body required BEFORE express.json)
+  app.post(
+    '/api/payments/webhook',
+    express.raw({ type: 'application/json' }),
+    createStripeWebhookHandler(stripeGateway),
+  );
+
+  // 3. Better Auth Express 5 wildcard handler (must precede express.json)
   app.all('/api/auth/*splat', toNodeHandler(auth));
 
-  // 3. Body parsers
+  // 4. Body parsers
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -58,11 +80,13 @@ export function createApp(auth: AuthInstance, db: Db): Application {
   app.use('/api/availability', createAvailabilityRouter(requireAuth, requireRole));
   app.use('/api/slots', createSlotRouter(requireAuth, requireRole));
   app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
+  app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));
   app.use('/api/admin/doctors', createAdminDoctorRouter(db, requireAuth, requireRole));
   app.use('/api/admin/appointments', createAdminAppointmentRouter(requireAuth, requireRole));
+  app.use('/api/admin/payments', createAdminPaymentRouter(requireAuth, requireRole));
 
   app.get('/api/admin/status', requireAuth, requireRole('admin'), (req, res) => {
     res.status(200).json({ success: true, data: { role: req.user!.role } });
