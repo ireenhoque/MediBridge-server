@@ -6,6 +6,7 @@ import type { AuthInstance } from './config/auth.js';
 import { env } from './config/env.js';
 import { createAuthGuards } from './middlewares/authMiddleware.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
+import { createAnalyticsRouter } from './modules/analytics/analytics.routes.js';
 import {
   createAdminAppointmentRouter,
   createAppointmentRouter,
@@ -81,6 +82,7 @@ export function createApp(
   app.use('/api/slots', createSlotRouter(requireAuth, requireRole));
   app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
   app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
+  app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));
