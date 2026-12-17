@@ -26,6 +26,7 @@ import {
   createStripeWebhookHandler,
 } from './modules/payments/payment.routes.js';
 import { createStripeGateway, type StripeGateway } from './modules/payments/stripe.service.js';
+import { createReviewRouter } from './modules/reviews/review.routes.js';
 import { createSlotRouter } from './modules/slots/slot.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
 
@@ -83,6 +84,7 @@ export function createApp(
   app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
   app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
   app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole));
+  app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));
