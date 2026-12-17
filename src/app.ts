@@ -6,6 +6,8 @@ import type { AuthInstance } from './config/auth.js';
 import { env } from './config/env.js';
 import { createAuthGuards } from './middlewares/authMiddleware.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
+import { createAiRouter } from './modules/ai/ai.routes.js';
+import { createGeminiGateway, type AiGateway } from './modules/ai/gemini.service.js';
 import { createAnalyticsRouter } from './modules/analytics/analytics.routes.js';
 import {
   createAdminAppointmentRouter,
@@ -33,6 +35,7 @@ import { createSavedSpecialistRouter } from './modules/wishlist/savedSpecialist.
 
 export interface AppDependencies {
   stripeGateway?: StripeGateway;
+  aiGateway?: AiGateway;
 }
 
 export function createApp(
@@ -42,6 +45,7 @@ export function createApp(
 ): Application {
   const app = express();
   const stripeGateway = deps.stripeGateway ?? createStripeGateway();
+  const aiGateway = deps.aiGateway ?? createGeminiGateway();
 
   // 1. CORS
   app.use(
@@ -87,6 +91,7 @@ export function createApp(
   app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole));
   app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));
   app.use('/api/saved-specialists', createSavedSpecialistRouter(requireAuth, requireRole));
+  app.use('/api/ai', createAiRouter(aiGateway, requireAuth));
 
   // Admin routes
   app.use('/api/admin/departments', createAdminDepartmentRouter(requireAuth, requireRole));

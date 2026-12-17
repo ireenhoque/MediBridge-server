@@ -24,6 +24,7 @@ const envSchema = z.object({
     .transform((v) => v.toLowerCase())
     .default('bdt'),
   GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
   IMGBB_API_KEY: z.string().optional(),
   ADMIN_NAME: z.string().min(1).default('MediBridge Admin'),
   ADMIN_EMAIL: z.string().email().optional(),
@@ -49,4 +50,9 @@ export const isGoogleOAuthConfigured = Boolean(
 export const isStripeConfigured = Boolean(
   env.STRIPE_SECRET_KEY &&
     !env.STRIPE_SECRET_KEY.includes('your_stripe_secret_key'),
+);
+
+export const isGeminiConfigured = Boolean(
+  env.GEMINI_API_KEY &&
+    !env.GEMINI_API_KEY.startsWith('your-'),
 );
