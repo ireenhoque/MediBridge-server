@@ -25,16 +25,19 @@ export async function connectDatabase(uriOverride?: string): Promise<DatabaseCon
     throw new Error('MONGODB_URI is required to connect to MongoDB.');
   }
 
+  const parsedUri = new URL(uri);
+  const dbName = parsedUri.pathname.replace(/^\//, '') || 'medibridge_app';
+
   try {
     if (!mongoClient) {
       mongoClient = new MongoClient(uri);
       await mongoClient.connect();
-      mongoDb = mongoClient.db();
+      mongoDb = mongoClient.db(dbName);
       await mongoDb.command({ ping: 1 });
     }
 
     if (mongoose.connection.readyState !== 1) {
-      await mongoose.connect(uri);
+      await mongoose.connect(uri, { dbName });
     }
 
     isConnected = true;
