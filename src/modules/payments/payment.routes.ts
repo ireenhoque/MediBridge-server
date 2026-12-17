@@ -3,6 +3,8 @@ import { Types } from 'mongoose';
 import type Stripe from 'stripe';
 import { env } from '../../config/env.js';
 import { Appointment } from '../appointments/appointment.model.js';
+import { DoctorProfile } from '../doctors/doctor.model.js';
+import { generateConsultationInvoicePdf } from './invoice.service.js';
 import { Payment, WebhookEvent } from './payment.model.js';
 import { createCheckoutSessionSchema } from './payment.validation.js';
 import type { StripeGateway } from './stripe.service.js';
@@ -376,6 +378,151 @@ export function createPaymentRouter(
       next(error);
     }
   });
+
+  // Patient: download PDF invoice for own paid appointment
+  router.get(
+    '/appointment/:appointmentId/invoice',
+    requireRole('patient'),
+    async (req, res, next) => {
+      try {
+        const appointmentId = String(req.params.appointmentId);
+        if (!Types.ObjectId.isValid(appointmentId)) {
+          res.status(400).json({ success: false, message: 'Invalid appointment ID.' });
+          return;
+        }
+
+        const appointment = await Appointment.findById(appointmentId).lean();
+        if (!appointment) {
+          res.status(404).json({ success: false, message: 'Appointment not found.' });
+          return;
+        }
+
+        if (appointment.patientId !== req.user!.id) {
+          res.status(403).json({
+            success: false,
+            message: 'You can only download invoices for your own appointments.',
+          });
+          return;
+        }
+
+        if (appointment.status === 'cancelled' || appointment.status === 'rejected') {
+          res.status(400).json({
+            success: false,
+            message: `Invoices are not available for ${appointment.status} appointments.`,
+          });
+          return;
+        }
+
+        if (appointment.paymentStatus !== 'paid') {
+          res.status(400).json({
+            success: false,
+            message: 'Invoice is available only after payment is confirmed.',
+          });
+          return;
+        }
+
+        const payment = await Payment.findOne({
+          appointmentId: appointment._id,
+          status: 'paid',
+        });
+
+        if (!payment) {
+          res.status(400).json({
+            success: false,
+            message: 'Confirmed payment record not found for this appointment.',
+          });
+          return;
+        }
+
+        let snapshot = payment.invoiceSnapshot;
+
+        if (!snapshot) {
+          const datePart = (payment.paidAt ?? new Date())
+            .toISOString()
+            .slice(0, 10)
+            .replace(/-/g, '');
+          const invoiceNumber =
+            payment.invoiceNumber ??
+            `INV-${datePart}-${String(payment._id).slice(-6).toUpperCase()}`;
+          const invoiceGeneratedAt = payment.invoiceGeneratedAt ?? new Date();
+
+          const doctor = await DoctorProfile.findById(appointment.doctorId)
+            .select('fullName specialty registrationNumber clinicName location')
+            .lean();
+
+          const candidateSnapshot = {
+            invoiceNumber,
+            invoiceGeneratedAt,
+            appointmentId: String(appointment._id),
+            patientName: appointment.patientName,
+            patientEmail: appointment.patientEmail,
+            doctorName: doctor?.fullName ?? appointment.doctorName,
+            doctorSpecialty: doctor?.specialty ?? appointment.departmentSlug,
+            doctorRegistrationNumber: doctor?.registrationNumber || 'Not provided',
+            clinicName: doctor?.clinicName ?? 'MediBridge Partner Clinic',
+            clinicLocation: doctor?.location ?? '',
+            slotStart: new Date(appointment.slotStart),
+            slotEnd: new Date(appointment.slotEnd),
+            consultationType: appointment.consultationType,
+            consultationFee: payment.amount,
+            additionalCharges: 0,
+            discount: 0,
+            totalAmount: payment.amount,
+            currency: payment.currency,
+            paymentReference: payment.stripePaymentIntentId ?? payment.stripeSessionId,
+            paidAt: new Date(payment.paidAt ?? payment.updatedAt),
+          };
+
+          const updatedPayment = await Payment.findOneAndUpdate(
+            { _id: payment._id, invoiceSnapshot: { $exists: false } },
+            {
+              $set: {
+                invoiceNumber,
+                invoiceGeneratedAt,
+                invoiceSnapshot: candidateSnapshot,
+              },
+            },
+            { returnDocument: 'after' },
+          ).lean();
+
+          if (updatedPayment?.invoiceSnapshot) {
+            snapshot = updatedPayment.invoiceSnapshot;
+          } else {
+            const refetched = await Payment.findById(payment._id).lean();
+            snapshot = refetched?.invoiceSnapshot ?? candidateSnapshot;
+          }
+        }
+
+        const pdfBuffer = await generateConsultationInvoicePdf({
+          invoiceNumber: snapshot.invoiceNumber,
+          invoiceGeneratedAt: new Date(snapshot.invoiceGeneratedAt),
+          appointmentId: snapshot.appointmentId,
+          patientName: snapshot.patientName,
+          patientEmail: snapshot.patientEmail,
+          doctorName: snapshot.doctorName,
+          doctorSpecialty: snapshot.doctorSpecialty,
+          doctorRegistrationNumber: snapshot.doctorRegistrationNumber,
+          clinicName: snapshot.clinicName,
+          clinicLocation: snapshot.clinicLocation,
+          slotStart: new Date(snapshot.slotStart),
+          slotEnd: new Date(snapshot.slotEnd),
+          consultationType: snapshot.consultationType,
+          amount: snapshot.totalAmount,
+          currency: snapshot.currency,
+          paymentReference: snapshot.paymentReference,
+          paidAt: new Date(snapshot.paidAt),
+        });
+
+        const safeFileName = `medibridge-invoice-${snapshot.invoiceNumber.replace(/[^A-Za-z0-9-_]/g, '')}.pdf`;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(200).send(pdfBuffer);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   // Patient owner or Admin: get payment details by ID
   router.get('/:id', requireRole('patient', 'admin'), async (req, res, next) => {

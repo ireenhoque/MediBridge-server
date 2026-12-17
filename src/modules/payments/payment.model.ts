@@ -3,6 +3,29 @@ import mongoose, { Schema, type Document, type Types } from 'mongoose';
 export const PAYMENT_RECORD_STATUSES = ['pending', 'paid', 'failed', 'cancelled'] as const;
 export type PaymentRecordStatus = (typeof PAYMENT_RECORD_STATUSES)[number];
 
+export interface IInvoiceSnapshot {
+  invoiceNumber: string;
+  invoiceGeneratedAt: Date;
+  appointmentId: string;
+  patientName: string;
+  patientEmail: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  doctorRegistrationNumber: string;
+  clinicName: string;
+  clinicLocation: string;
+  slotStart: Date;
+  slotEnd: Date;
+  consultationType: string;
+  consultationFee: number;
+  additionalCharges: number;
+  discount: number;
+  totalAmount: number;
+  currency: string;
+  paymentReference: string;
+  paidAt: Date;
+}
+
 export interface IPayment extends Document {
   appointmentId: Types.ObjectId;
   patientId: string;
@@ -15,6 +38,9 @@ export interface IPayment extends Document {
   currency: string;
   status: PaymentRecordStatus;
   paidAt?: Date;
+  invoiceNumber?: string;
+  invoiceGeneratedAt?: Date;
+  invoiceSnapshot?: IInvoiceSnapshot;
   failureReason?: string;
   metadata?: Record<string, string>;
   createdAt: Date;
@@ -48,6 +74,34 @@ const paymentSchema = new Schema<IPayment>(
       index: true,
     },
     paidAt: { type: Date },
+    invoiceNumber: { type: String, unique: true, sparse: true, trim: true },
+    invoiceGeneratedAt: { type: Date },
+    invoiceSnapshot: {
+      type: {
+        invoiceNumber: { type: String, required: true },
+        invoiceGeneratedAt: { type: Date, required: true },
+        appointmentId: { type: String, required: true },
+        patientName: { type: String, required: true },
+        patientEmail: { type: String, required: true },
+        doctorName: { type: String, required: true },
+        doctorSpecialty: { type: String, required: true },
+        doctorRegistrationNumber: { type: String, required: true },
+        clinicName: { type: String, required: true },
+        clinicLocation: { type: String, default: '' },
+        slotStart: { type: Date, required: true },
+        slotEnd: { type: Date, required: true },
+        consultationType: { type: String, required: true },
+        consultationFee: { type: Number, required: true },
+        additionalCharges: { type: Number, required: true },
+        discount: { type: Number, required: true },
+        totalAmount: { type: Number, required: true },
+        currency: { type: String, required: true },
+        paymentReference: { type: String, required: true },
+        paidAt: { type: Date, required: true },
+      },
+      _id: false,
+      required: false,
+    },
     failureReason: { type: String, trim: true },
     metadata: { type: Map, of: String },
   },
