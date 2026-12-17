@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import { execFile } from 'node:child_process';
 import type { Server } from 'node:http';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createAuth, type AuthInstance } from '../src/config/auth.js';
@@ -274,4 +276,38 @@ describe('Stage 1 — MongoDB, Better Auth, Roles & Admin Seed', () => {
   it('15. Google OAuth configuration flag reflects environment variables', () => {
     expect(typeof isGoogleOAuthConfigured).toBe('boolean');
   });
+
+  it('16. Direct CLI execution of seedAdmin.ts runs against test DB and prints status cleanly', async () => {
+    const execFileAsync = promisify(execFile);
+    const cliEmail = 'cli_admin@medibridge.demo';
+    const cliPassword = 'AdminPassword1';
+    const testEnv = {
+      ...process.env,
+      MONGODB_URI: getSafeTestUri(),
+      ADMIN_EMAIL: cliEmail,
+      ADMIN_PASSWORD: cliPassword,
+    };
+
+    const tsxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    const { stdout: firstOut, stderr: firstErr } = await execFileAsync(
+      tsxBin,
+      ['tsx', 'src/scripts/seedAdmin.ts'],
+      { env: testEnv, shell: process.platform === 'win32' },
+    );
+
+    expect(firstOut).toContain(`Admin seed result [created] for ${cliEmail}`);
+    expect(firstOut).not.toContain(cliPassword);
+    expect(firstErr).not.toContain('MongoClientClosedError');
+    expect(firstErr).not.toContain('MongoExpiredSessionError');
+
+    const { stdout: secondOut, stderr: secondErr } = await execFileAsync(
+      tsxBin,
+      ['tsx', 'src/scripts/seedAdmin.ts'],
+      { env: testEnv, shell: process.platform === 'win32' },
+    );
+
+    expect(secondOut).toContain(`Admin seed result [already_exists] for ${cliEmail}`);
+    expect(secondErr).not.toContain('MongoClientClosedError');
+    expect(secondErr).not.toContain('MongoExpiredSessionError');
+  }, 30_000);
 });

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Db } from 'mongodb';
 import { createAuth, type AuthInstance } from '../config/auth.js';
 import { closeDatabase, connectDatabase } from '../config/database.js';
@@ -33,6 +35,7 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
     const conn = await connectDatabase();
     db = conn.db;
     auth = createAuth(conn.db, conn.client);
+    await auth.$context;
     managedConnection = true;
   }
 
@@ -92,7 +95,8 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
 }
 
 const isDirectRun =
-  process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/'));
+  Boolean(process.argv[1]) &&
+  resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
 
 if (isDirectRun) {
   seedAdmin()
@@ -101,7 +105,10 @@ if (isDirectRun) {
       process.exit(0);
     })
     .catch((error) => {
-      console.error('Admin seed failed:', error instanceof Error ? error.message : error);
+      console.error(
+        'Admin seed failed:',
+        error instanceof Error ? error.message : 'Unknown error',
+      );
       process.exit(1);
     });
 }
