@@ -56,3 +56,8 @@ export const isGeminiConfigured = Boolean(
   env.GEMINI_API_KEY &&
     !env.GEMINI_API_KEY.startsWith('your-'),
 );
+
+export const isImgbbConfigured = Boolean(
+  env.IMGBB_API_KEY &&
+    !env.IMGBB_API_KEY.startsWith('your-'),
+);

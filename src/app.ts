@@ -31,11 +31,13 @@ import { createStripeGateway, type StripeGateway } from './modules/payments/stri
 import { createReviewRouter } from './modules/reviews/review.routes.js';
 import { createSlotRouter } from './modules/slots/slot.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
+import { createImgbbGateway, type ImageUploadGateway } from './modules/users/imgbb.service.js';
 import { createSavedSpecialistRouter } from './modules/wishlist/savedSpecialist.routes.js';
 
 export interface AppDependencies {
   stripeGateway?: StripeGateway;
   aiGateway?: AiGateway;
+  imageUploadGateway?: ImageUploadGateway;
 }
 
 export function createApp(
@@ -46,6 +48,7 @@ export function createApp(
   const app = express();
   const stripeGateway = deps.stripeGateway ?? createStripeGateway();
   const aiGateway = deps.aiGateway ?? createGeminiGateway();
+  const imageUploadGateway = deps.imageUploadGateway ?? createImgbbGateway();
 
   // 1. CORS
   app.use(
@@ -81,7 +84,7 @@ export function createApp(
     });
   });
 
-  app.use('/api/users', createUserRouter(db, requireAuth, requireRole));
+  app.use('/api/users', createUserRouter(db, requireAuth, requireRole, imageUploadGateway));
   app.use('/api/departments', createPublicDepartmentRouter());
   app.use('/api/doctors', createDoctorRouter(requireAuth, requireRole));
   app.use('/api/availability', createAvailabilityRouter(requireAuth, requireRole));

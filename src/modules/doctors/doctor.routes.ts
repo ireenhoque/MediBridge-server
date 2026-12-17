@@ -153,7 +153,9 @@ export function createDoctorRouter(
 
       const safeFields = {
         fullName: parsed.data.fullName,
-        profileImage: parsed.data.profileImage || undefined,
+        ...(parsed.data.profileImage !== undefined
+          ? { profileImage: parsed.data.profileImage || undefined }
+          : {}),
         departmentSlug: parsed.data.departmentSlug.toLowerCase(),
         specialty: parsed.data.specialty,
         qualifications: parsed.data.qualifications,

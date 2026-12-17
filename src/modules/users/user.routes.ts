@@ -1,6 +1,15 @@
-import { Router, type RequestHandler } from 'express';
+import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { ObjectId, type Db } from 'mongodb';
 import { z } from 'zod';
+import { DoctorProfile } from '../doctors/doctor.model.js';
+import {
+  createImgbbGateway,
+  hasValidImageMagicBytes,
+  ImageUploadServiceError,
+  isAllowedImageMimeType,
+  MAX_PROFILE_IMAGE_BYTES,
+  type ImageUploadGateway,
+} from './imgbb.service.js';
 import { UserProfile } from './userProfile.model.js';
 
 const updateProfileSchema = z.object({
@@ -13,8 +22,37 @@ export function createUserRouter(
   db: Db,
   requireAuth: RequestHandler,
   requireRole: (...roles: ('patient' | 'operator' | 'admin')[]) => RequestHandler,
+  imageUploadGateway: ImageUploadGateway = createImgbbGateway(),
 ): Router {
   const router = Router();
+  const rawImageParser = express.raw({
+    type: '*/*',
+    limit: MAX_PROFILE_IMAGE_BYTES,
+  });
+
+  const parseRawImageBody: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    rawImageParser(req, res, (err: unknown) => {
+      if (err) {
+        const status =
+          typeof err === 'object' && err !== null && 'status' in err
+            ? Number((err as { status?: number }).status)
+            : 400;
+        if (status === 413) {
+          res.status(413).json({
+            success: false,
+            message: 'Image file size must not exceed 5 MB.',
+          });
+          return;
+        }
+        res.status(400).json({
+          success: false,
+          message: 'Invalid image upload request.',
+        });
+        return;
+      }
+      next();
+    });
+  };
 
   router.get('/me', requireAuth, async (req, res, next) => {
     try {
@@ -83,6 +121,7 @@ export function createUserRouter(
           email: user.email,
           role: user.role,
           verificationStatus: user.verificationStatus,
+          image: user.image ?? null,
           phone: profile?.phone ?? '',
           bio: profile?.bio ?? '',
         },
@@ -91,6 +130,88 @@ export function createUserRouter(
       next(error);
     }
   });
+
+  router.post(
+    '/profile-image',
+    requireAuth,
+    parseRawImageBody,
+    async (req, res, next) => {
+      try {
+        const rawContentType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+        if (!isAllowedImageMimeType(rawContentType)) {
+          res.status(400).json({
+            success: false,
+            message: 'Unsupported image format. Please upload a JPEG, PNG, or WebP image.',
+          });
+          return;
+        }
+
+        const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+        if (!buffer || buffer.length === 0) {
+          res.status(400).json({
+            success: false,
+            message: 'Please select an image file to upload.',
+          });
+          return;
+        }
+
+        if (buffer.length > MAX_PROFILE_IMAGE_BYTES) {
+          res.status(413).json({
+            success: false,
+            message: 'Image file size must not exceed 5 MB.',
+          });
+          return;
+        }
+
+        if (!hasValidImageMagicBytes(buffer, rawContentType)) {
+          res.status(400).json({
+            success: false,
+            message: 'Uploaded file contents do not match a valid JPEG, PNG, or WebP image.',
+          });
+          return;
+        }
+
+        const uploaded = await imageUploadGateway.uploadImage({
+          buffer,
+          mimeType: rawContentType,
+        });
+
+        const user = req.user!;
+        const filters: Record<string, unknown>[] = [{ id: user.id }];
+        if (ObjectId.isValid(user.id)) {
+          filters.push({ _id: new ObjectId(user.id) });
+        }
+
+        await db.collection('user').updateOne(
+          { $or: filters },
+          { $set: { image: uploaded.url, updatedAt: new Date() } },
+        );
+
+        if (user.role === 'operator') {
+          await DoctorProfile.findOneAndUpdate(
+            { userId: user.id },
+            { $set: { profileImage: uploaded.url } },
+          );
+        }
+
+        res.status(200).json({
+          success: true,
+          data: {
+            imageUrl: uploaded.url,
+          },
+        });
+      } catch (error) {
+        if (error instanceof ImageUploadServiceError) {
+          res.status(error.statusCode).json({
+            success: false,
+            message: error.message,
+          });
+          return;
+        }
+        next(error);
+      }
+    },
+  );
 
   // Admin: list users safely (excluding sensitive auth fields)
   router.get('/admin/list', requireAuth, requireRole('admin'), async (_req, res, next) => {
