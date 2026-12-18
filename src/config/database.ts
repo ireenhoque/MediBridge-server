@@ -5,6 +5,7 @@ import { env } from './env.js';
 let mongoClient: MongoClient | null = null;
 let mongoDb: Db | null = null;
 let isConnected = false;
+let connectPromise: Promise<DatabaseConnectionResult> | null = null;
 
 export interface DatabaseConnectionResult {
   client: MongoClient;
@@ -18,11 +19,7 @@ async function ensureUserCollectionIndexes(db: Db): Promise<void> {
   ]);
 }
 
-/**
- * Connects both the native MongoDB driver (for Better Auth) and Mongoose (for domain models).
- * Guards against duplicate connections and verifies connectivity with a ping command.
- */
-export async function connectDatabase(uriOverride?: string): Promise<DatabaseConnectionResult> {
+async function performConnect(uriOverride?: string): Promise<DatabaseConnectionResult> {
   if (isConnected && mongoClient && mongoDb && mongoose.connection.readyState === 1) {
     return { client: mongoClient, db: mongoDb };
   }
@@ -56,6 +53,25 @@ export async function connectDatabase(uriOverride?: string): Promise<DatabaseCon
   }
 }
 
+/**
+ * Connects both the native MongoDB driver (for Better Auth) and Mongoose (for domain models).
+ * Reuses the module-level connection across calls (important for Vercel serverless invocations)
+ * and deduplicates concurrent connection attempts.
+ */
+export async function connectDatabase(uriOverride?: string): Promise<DatabaseConnectionResult> {
+  if (isConnected && mongoClient && mongoDb && mongoose.connection.readyState === 1) {
+    return { client: mongoClient, db: mongoDb };
+  }
+
+  if (!connectPromise) {
+    connectPromise = performConnect(uriOverride).finally(() => {
+      connectPromise = null;
+    });
+  }
+
+  return connectPromise;
+}
+
 export function getMongoClient(): MongoClient {
   if (!mongoClient) {
     throw new Error('MongoClient has not been initialized. Call connectDatabase() first.');
@@ -73,13 +89,16 @@ export function getMongoDb(): Db {
 export async function closeDatabase(): Promise<void> {
   isConnected = false;
 
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
-  }
-
-  if (mongoClient) {
-    await mongoClient.close();
-    mongoClient = null;
-    mongoDb = null;
+  try {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+  } finally {
+    if (mongoClient) {
+      const client = mongoClient;
+      mongoClient = null;
+      mongoDb = null;
+      await client.close().catch(() => undefined);
+    }
   }
 }

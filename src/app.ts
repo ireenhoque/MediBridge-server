@@ -2,6 +2,7 @@ import { toNodeHandler } from 'better-auth/node';
 import cors from 'cors';
 import express, { type Application } from 'express';
 import type { Db } from 'mongodb';
+import mongoose from 'mongoose';
 import type { AuthInstance } from './config/auth.js';
 import { env } from './config/env.js';
 import { createAuthGuards } from './middlewares/authMiddleware.js';
@@ -50,10 +51,16 @@ export function createApp(
   const aiGateway = deps.aiGateway ?? createGeminiGateway();
   const imageUploadGateway = deps.imageUploadGateway ?? createImgbbGateway();
 
-  // 1. CORS
+  // 1. CORS — only the explicitly configured frontend origin is allowed.
   app.use(
     cors({
-      origin: env.CLIENT_URL,
+      origin: (origin, callback) => {
+        if (!origin || origin === env.CLIENT_URL) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     }),
   );
@@ -76,10 +83,15 @@ export function createApp(
   const { requireAuth, requireRole } = createAuthGuards(auth, db);
 
   app.get('/api/health', (_req, res) => {
-    res.status(200).json({
-      success: true,
+    const databaseConnected = mongoose.connection.readyState === 1;
+    res.status(databaseConnected ? 200 : 503).json({
+      success: databaseConnected,
       service: 'medibridge-server',
+      status: databaseConnected ? 'ok' : 'degraded',
       environment: env.NODE_ENV,
+      checks: {
+        database: databaseConnected ? 'connected' : 'disconnected',
+      },
       timestamp: new Date().toISOString(),
     });
   });
