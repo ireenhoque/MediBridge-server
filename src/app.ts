@@ -91,7 +91,7 @@ export function createApp(
   app.use('/api/slots', createSlotRouter(requireAuth, requireRole));
   app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
   app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
-  app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole));
+  app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole, db));
   app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));
   app.use('/api/saved-specialists', createSavedSpecialistRouter(requireAuth, requireRole));
   app.use('/api/ai', createAiRouter(aiGateway, requireAuth));

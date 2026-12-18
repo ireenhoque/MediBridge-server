@@ -392,7 +392,8 @@ describe('Stage 10 — Downloadable PDF Consultation Invoices', () => {
     expect(pdfText1).toContain('Dr. S10 Invoice');
     expect(pdfText1).toContain('BMDC-10010');
     expect(pdfText1).toContain('Metro Heart');
-    expect(pdfText1).toContain('1500.00');
+    expect(pdfText1).toContain('Consultation Fee: BDT 1,500.00');
+    expect(pdfText1).toContain('Total Paid: BDT 1,500.00');
     expect(pdfText1).toContain('Payment Status: PAID');
     expect(pdfText1).toContain('pi_inv_mock_1');
 

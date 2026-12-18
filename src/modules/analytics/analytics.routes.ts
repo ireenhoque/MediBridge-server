@@ -1,11 +1,32 @@
 import { Router, type RequestHandler } from 'express';
+import type { Db } from 'mongodb';
 import { Appointment } from '../appointments/appointment.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import { Payment } from '../payments/payment.model.js';
 
+const DHAKA_TIMEZONE = 'Asia/Dhaka';
+
+interface MonthlyRevenueMetric {
+  month: string;
+  revenue: number;
+  paidPayments: number;
+}
+
+function getDhakaMonthKey(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: DHAKA_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value ?? '';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '';
+  return `${year}-${month}`;
+}
+
 export function createAnalyticsRouter(
   requireAuth: RequestHandler,
   requireRole: (...roles: ('patient' | 'operator' | 'admin')[]) => RequestHandler,
+  db: Db,
 ): Router {
   const router = Router();
 
@@ -21,7 +42,7 @@ export function createAnalyticsRouter(
         return;
       }
 
-      const [revenueAgg, monthlyAgg, ratingAgg] = await Promise.all([
+      const [revenueAgg, monthlyRevenueAgg, monthlyAgg, ratingAgg] = await Promise.all([
         Payment.aggregate<{ totalRevenue: number; paidPayments: number }>([
           {
             $match: {
@@ -45,6 +66,41 @@ export function createAnalyticsRouter(
           },
         ]),
 
+        Payment.aggregate<MonthlyRevenueMetric>([
+          {
+            $match: {
+              doctorId: doctor._id,
+              status: 'paid',
+            },
+          },
+          {
+            $group: {
+              _id: {
+                $dateToString: {
+                  format: '%Y-%m',
+                  date: { $ifNull: ['$paidAt', '$createdAt'] },
+                  timezone: DHAKA_TIMEZONE,
+                },
+              },
+              revenue: { $sum: '$amount' },
+              paidPayments: { $sum: 1 },
+            },
+          },
+          {
+            $sort: {
+              _id: 1,
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              month: '$_id',
+              revenue: 1,
+              paidPayments: 1,
+            },
+          },
+        ]),
+
         Appointment.aggregate<{
           month: string;
           totalAppointments: number;
@@ -59,8 +115,11 @@ export function createAnalyticsRouter(
           {
             $group: {
               _id: {
-                year: { $year: '$slotStart' },
-                month: { $month: '$slotStart' },
+                $dateToString: {
+                  format: '%Y-%m',
+                  date: '$slotStart',
+                  timezone: DHAKA_TIMEZONE,
+                },
               },
               totalAppointments: { $sum: 1 },
               completedAppointments: {
@@ -73,26 +132,13 @@ export function createAnalyticsRouter(
           },
           {
             $sort: {
-              '_id.year': 1,
-              '_id.month': 1,
+              _id: 1,
             },
           },
           {
             $project: {
               _id: 0,
-              month: {
-                $concat: [
-                  { $toString: '$_id.year' },
-                  '-',
-                  {
-                    $cond: [
-                      { $lt: ['$_id.month', 10] },
-                      { $concat: ['0', { $toString: '$_id.month' }] },
-                      { $toString: '$_id.month' },
-                    ],
-                  },
-                ],
-              },
+              month: '$_id',
               totalAppointments: 1,
               completedAppointments: 1,
               cancelledAppointments: 1,
@@ -135,6 +181,160 @@ export function createAnalyticsRouter(
           averageRating: ratingStats.averageRating,
           reviewCount: ratingStats.reviewCount,
           monthlyAppointments: monthlyAgg,
+          monthlyRevenue: monthlyRevenueAgg,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/admin', requireAuth, requireRole('admin'), async (_req, res, next) => {
+    try {
+      const currentMonth = getDhakaMonthKey();
+
+      const [monthlyRevenueAgg, appointmentAgg, doctorAgg, patientCount] = await Promise.all([
+        Payment.aggregate<MonthlyRevenueMetric>([
+          {
+            $match: {
+              status: 'paid',
+            },
+          },
+          {
+            $group: {
+              _id: {
+                $dateToString: {
+                  format: '%Y-%m',
+                  date: { $ifNull: ['$paidAt', '$createdAt'] },
+                  timezone: DHAKA_TIMEZONE,
+                },
+              },
+              revenue: { $sum: '$amount' },
+              paidPayments: { $sum: 1 },
+            },
+          },
+          {
+            $sort: {
+              _id: 1,
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              month: '$_id',
+              revenue: 1,
+              paidPayments: 1,
+            },
+          },
+        ]),
+
+        Appointment.aggregate<{
+          total: number;
+          pending: number;
+          confirmed: number;
+          completed: number;
+          cancelled: number;
+          rejected: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+              confirmed: { $sum: { $cond: [{ $eq: ['$status', 'confirmed'] }, 1, 0] } },
+              completed: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } },
+              cancelled: { $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] } },
+              rejected: { $sum: { $cond: [{ $eq: ['$status', 'rejected'] }, 1, 0] } },
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              total: 1,
+              pending: 1,
+              confirmed: 1,
+              completed: 1,
+              cancelled: 1,
+              rejected: 1,
+            },
+          },
+        ]),
+
+        DoctorProfile.aggregate<{
+          total: number;
+          verified: number;
+          pending: number;
+          rejected: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              verified: {
+                $sum: { $cond: [{ $eq: ['$verificationStatus', 'verified'] }, 1, 0] },
+              },
+              pending: {
+                $sum: { $cond: [{ $eq: ['$verificationStatus', 'pending'] }, 1, 0] },
+              },
+              rejected: {
+                $sum: { $cond: [{ $eq: ['$verificationStatus', 'rejected'] }, 1, 0] },
+              },
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              total: 1,
+              verified: 1,
+              pending: 1,
+              rejected: 1,
+            },
+          },
+        ]),
+
+        db.collection('user').countDocuments({ role: 'patient' }),
+      ]);
+
+      const monthlyRevenue = monthlyRevenueAgg;
+      const totalCollected = monthlyRevenue.reduce((sum, item) => sum + item.revenue, 0);
+      const successfulPayments = monthlyRevenue.reduce(
+        (sum, item) => sum + item.paidPayments,
+        0,
+      );
+      const currentMonthCollected =
+        monthlyRevenue.find((item) => item.month === currentMonth)?.revenue ?? 0;
+
+      const appointments = appointmentAgg[0] ?? {
+        total: 0,
+        pending: 0,
+        confirmed: 0,
+        completed: 0,
+        cancelled: 0,
+        rejected: 0,
+      };
+
+      const doctors = doctorAgg[0] ?? {
+        total: 0,
+        verified: 0,
+        pending: 0,
+        rejected: 0,
+      };
+
+      res.status(200).json({
+        success: true,
+        data: {
+          financial: {
+            totalCollected,
+            successfulPayments,
+            currentMonth,
+            currentMonthCollected,
+            monthlyRevenue,
+          },
+          appointments,
+          doctors,
+          patients: {
+            total: patientCount,
+          },
         },
       });
     } catch (error) {

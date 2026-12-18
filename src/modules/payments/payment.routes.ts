@@ -508,7 +508,6 @@ export function createPaymentRouter(
           slotEnd: new Date(snapshot.slotEnd),
           consultationType: snapshot.consultationType,
           amount: snapshot.totalAmount,
-          currency: snapshot.currency,
           paymentReference: snapshot.paymentReference,
           paidAt: new Date(snapshot.paidAt),
         });

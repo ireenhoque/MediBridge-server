@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { formatBDTForPdf } from '../../utils/currency.js';
 
 export interface InvoicePdfData {
   invoiceNumber: string;
@@ -15,13 +16,8 @@ export interface InvoicePdfData {
   slotEnd: Date;
   consultationType: string;
   amount: number;
-  currency: string;
   paymentReference: string;
   paidAt: Date;
-}
-
-function formatCurrency(amount: number, currency: string): string {
-  return `${amount.toFixed(2)} ${currency.toUpperCase()}`;
 }
 
 export async function generateConsultationInvoicePdf(data: InvoicePdfData): Promise<Buffer> {
@@ -95,11 +91,11 @@ export async function generateConsultationInvoicePdf(data: InvoicePdfData): Prom
       .text('Fee Breakdown')
       .fontSize(10)
       .fillColor('#0f172a')
-      .text(`Consultation Fee: ${formatCurrency(data.amount, data.currency)}`)
-      .text(`Additional Charges: ${formatCurrency(0, data.currency)}`)
-      .text(`Discount: ${formatCurrency(0, data.currency)}`)
+      .text(`Consultation Fee: ${formatBDTForPdf(data.amount)}`)
+      .text(`Additional Charges: ${formatBDTForPdf(0)}`)
+      .text(`Discount: ${formatBDTForPdf(0)}`)
       .fontSize(11)
-      .text(`Total Paid: ${formatCurrency(data.amount, data.currency)}`)
+      .text(`Total Paid: ${formatBDTForPdf(data.amount)}`)
       .moveDown(0.8);
 
     // Payment Confirmation
