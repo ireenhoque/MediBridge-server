@@ -626,4 +626,29 @@ describe('Stage 11 — Gemini AI Health Assistant', () => {
 
     mockBehavior = 'success';
   });
+
+  it('Maps invalid/unauthorized Gemini API key errors to 503 without exposing the key', async () => {
+    const invalidKeyClient = {
+      models: {
+        generateContent: async () => {
+          const err = Object.assign(new Error('API key not valid (API_KEY_INVALID)'), {
+            status: 400,
+          });
+          throw err;
+        },
+      },
+    } as unknown as Parameters<typeof createGeminiGateway>[0]['client'];
+
+    const gateway = createGeminiGateway({ client: invalidKeyClient });
+    await expect(
+      gateway.generateHealthGuidance({
+        message: 'General wellness question',
+        history: [],
+        availableDepartments: [],
+      }),
+    ).rejects.toMatchObject({
+      name: 'AiServiceError',
+      statusCode: 503,
+    });
+  });
 });

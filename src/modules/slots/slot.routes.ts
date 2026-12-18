@@ -123,7 +123,9 @@ export function createSlotRouter(
             date: parsed.data.date,
             timezone: 'Asia/Dhaka',
             consultationTypes: getAllowedConsultationTypes(doctor.consultationType),
+            availabilityConfigured: false,
             slots: [],
+            bookedSlots: [],
           },
         });
         return;
@@ -141,7 +143,9 @@ export function createSlotRouter(
         .lean();
 
       const bookedSet = new Set(booked.map((b) => new Date(b.slotStart).getTime()));
-      const slots = generateDaySlots(availability, parsed.data.date, bookedSet);
+      const allDaySlots = generateDaySlots(availability, parsed.data.date, new Set());
+      const slots = allDaySlots.filter((s) => !bookedSet.has(new Date(s.startTime).getTime()));
+      const bookedSlots = allDaySlots.filter((s) => bookedSet.has(new Date(s.startTime).getTime()));
 
       res.status(200).json({
         success: true,
@@ -150,7 +154,9 @@ export function createSlotRouter(
           date: parsed.data.date,
           timezone: availability.timezone,
           consultationTypes: getAllowedConsultationTypes(doctor.consultationType),
+          availabilityConfigured: true,
           slots,
+          bookedSlots,
         },
       });
     } catch (error) {

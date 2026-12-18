@@ -32,6 +32,8 @@ export interface IAppointment extends Document {
   consultationType: 'in-person' | 'online';
   consultationFee: number;
   symptoms: string;
+  contactPhone?: string;
+  medicalHistory?: string;
   status: AppointmentStatus;
   paymentStatus: PaymentStatus;
   consultationNotes?: string;
@@ -63,6 +65,8 @@ const appointmentSchema = new Schema<IAppointment>(
     },
     consultationFee: { type: Number, required: true, min: 0 },
     symptoms: { type: String, required: true, trim: true, maxlength: 1000 },
+    contactPhone: { type: String, trim: true, maxlength: 30 },
+    medicalHistory: { type: String, trim: true, maxlength: 1000 },
     status: {
       type: String,
       enum: APPOINTMENT_STATUSES,

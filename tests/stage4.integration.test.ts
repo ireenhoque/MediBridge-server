@@ -338,7 +338,7 @@ describe('Stage 4 — Doctor Availability, 30-Min Slots & Concurrent Booking', (
     });
     expect(pastBook.status).toBe(400);
 
-    // Successful patient booking
+    // Successful patient booking (including optional contactPhone & medicalHistory)
     const bookRes = await fetch(`${baseUrl}/api/appointments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: patient1Cookie },
@@ -347,25 +347,41 @@ describe('Stage 4 — Doctor Availability, 30-Min Slots & Concurrent Booking', (
         slotStart: firstSlotStart,
         consultationType: 'online',
         symptoms: 'Persistent chest tightness during mild exercise.',
+        contactPhone: '+8801700000099',
+        medicalHistory: 'Mild hypertension',
       }),
     });
     expect(bookRes.status).toBe(201);
     const bookJson = (await bookRes.json()) as {
-      data: { _id: string; status: string; paymentStatus: string };
+      data: {
+        _id: string;
+        status: string;
+        paymentStatus: string;
+        contactPhone?: string;
+        medicalHistory?: string;
+      };
     };
     createdAppointmentId = bookJson.data._id;
     expect(bookJson.data.status).toBe('pending');
     expect(bookJson.data.paymentStatus).toBe('pending');
+    expect(bookJson.data.contactPhone).toBe('+8801700000099');
+    expect(bookJson.data.medicalHistory).toBe('Mild hypertension');
 
-    // Booked slot is excluded from GET /api/slots/doctor/:doctorId
+    // Booked slot is excluded from slots and listed in bookedSlots
     const afterSlotsRes = await fetch(
       `${baseUrl}/api/slots/doctor/${verifiedDoctorId}?date=${targetDate}`,
     );
     const afterSlotsJson = (await afterSlotsRes.json()) as {
-      data: { slots: Array<{ startTime: string }> };
+      data: {
+        slots: Array<{ startTime: string }>;
+        bookedSlots?: Array<{ startTime: string }>;
+      };
     };
     expect(afterSlotsJson.data.slots).toHaveLength(2);
     expect(afterSlotsJson.data.slots.some((s) => s.startTime === firstSlotStart)).toBe(false);
+    expect(afterSlotsJson.data.bookedSlots?.some((s) => s.startTime === firstSlotStart)).toBe(
+      true,
+    );
   });
 
   it('Prevents double booking under simultaneous booking requests (only one succeeds)', async () => {
@@ -453,5 +469,203 @@ describe('Stage 4 — Doctor Availability, 30-Min Slots & Concurrent Booking', (
       },
     );
     expect(completeRes.status).toBe(200);
+  });
+
+  it('Persists, edits, validates, and protects active appointments on availability updates', async () => {
+    // 1. Persisted schedule is returned on GET /api/availability/me
+    const getRes = await fetch(`${baseUrl}/api/availability/me`, {
+      headers: { Cookie: operator1Cookie },
+    });
+    expect(getRes.status).toBe(200);
+    const getJson = (await getRes.json()) as {
+      data: { timezone: string; weeklySchedule: Array<{ dayOfWeek: number; breaks: unknown[] }> };
+    };
+    expect(getJson.data.timezone).toBe('UTC');
+    expect(getJson.data.weeklySchedule).toHaveLength(7);
+
+    // 2. Rejects break outside working hours (400)
+    const outsideBreakRes = await fetch(`${baseUrl}/api/availability/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+      body: JSON.stringify({
+        timezone: 'UTC',
+        weeklySchedule: [
+          {
+            dayOfWeek: 1,
+            isWorking: true,
+            startTime: '09:00',
+            endTime: '12:00',
+            breaks: [{ startTime: '13:00', endTime: '14:00' }],
+          },
+        ],
+        unavailableDates: [],
+      }),
+    });
+    expect(outsideBreakRes.status).toBe(400);
+
+    // 3. Rejects overlapping breaks (400)
+    const overlapBreakRes = await fetch(`${baseUrl}/api/availability/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+      body: JSON.stringify({
+        timezone: 'UTC',
+        weeklySchedule: [
+          {
+            dayOfWeek: 1,
+            isWorking: true,
+            startTime: '09:00',
+            endTime: '17:00',
+            breaks: [
+              { startTime: '12:00', endTime: '13:00' },
+              { startTime: '12:30', endTime: '13:30' },
+            ],
+          },
+        ],
+        unavailableDates: [],
+      }),
+    });
+    expect(overlapBreakRes.status).toBe(400);
+
+    // 4. Rejects < 30 min window and invalid timezone (400)
+    const shortRes = await fetch(`${baseUrl}/api/availability/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+      body: JSON.stringify({
+        timezone: 'Invalid/Timezone',
+        weeklySchedule: [
+          { dayOfWeek: 1, isWorking: true, startTime: '09:00', endTime: '09:15', breaks: [] },
+        ],
+        unavailableDates: [],
+      }),
+    });
+    expect(shortRes.status).toBe(400);
+
+    // 5. Conflict protection: secondSlotStart is still pending on targetDate -> marking targetDate unavailable returns 409
+    const conflictRes = await fetch(`${baseUrl}/api/availability/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+      body: JSON.stringify({
+        timezone: 'UTC',
+        weeklySchedule: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+          dayOfWeek,
+          isWorking: true,
+          startTime: '09:00',
+          endTime: '11:00',
+          breaks: [],
+        })),
+        unavailableDates: [targetDate],
+      }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // 6. Non-conflicting edit (removing break, extending endTime to 12:00) succeeds and persists
+    const editedSchedule = Array.from({ length: 7 }, (_, dayOfWeek) => ({
+      dayOfWeek,
+      isWorking: true,
+      startTime: '09:00',
+      endTime: '12:00',
+      breaks: [],
+    }));
+    const editRes = await fetch(`${baseUrl}/api/availability/me`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+      body: JSON.stringify({
+        timezone: 'UTC',
+        weeklySchedule: editedSchedule,
+        unavailableDates: [],
+      }),
+    });
+    expect(editRes.status).toBe(200);
+
+    const afterEditGet = await fetch(`${baseUrl}/api/availability/me`, {
+      headers: { Cookie: operator1Cookie },
+    });
+    const afterEditJson = (await afterEditGet.json()) as {
+      data: { weeklySchedule: Array<{ endTime: string; breaks: unknown[] }> };
+    };
+    expect(afterEditJson.data.weeklySchedule[0].endTime).toBe('12:00');
+    expect(afterEditJson.data.weeklySchedule[0].breaks).toEqual([]);
+  });
+
+  it('Supports arbitrary doctor-controlled working/off day combinations across all 7 days', async () => {
+    // Clear any active pending appointment from earlier tests so all 7 days can be freely toggled
+    const queueRes = await fetch(`${baseUrl}/api/appointments/operator/queue`, {
+      headers: { Cookie: operator1Cookie },
+    });
+    const queueJson = (await queueRes.json()) as {
+      data: Array<{ _id: string; status: string }>;
+    };
+    for (const appt of queueJson.data ?? []) {
+      if (appt.status === 'pending') {
+        await fetch(`${baseUrl}/api/appointments/${appt._id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+          body: JSON.stringify({ status: 'rejected' }),
+        });
+      }
+    }
+
+    // Helper: pick future dates for each dayOfWeek (0=Sun..6=Sat) at least 10 days out
+    const dateForDow = new Map<number, string>();
+    for (let offset = 10; offset <= 20 && dateForDow.size < 7; offset += 1) {
+      const dateStr = getFutureDateStr(offset);
+      const dow = new Date(`${dateStr}T00:00:00.000Z`).getUTCDay();
+      if (!dateForDow.has(dow)) {
+        dateForDow.set(dow, dateStr);
+      }
+    }
+
+    const saveWorkingDays = async (workingDays: Set<number>) => {
+      const weeklySchedule = [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+        dayOfWeek,
+        isWorking: workingDays.has(dayOfWeek),
+        startTime: '10:00',
+        endTime: '12:00',
+        breaks: [],
+      }));
+      const res = await fetch(`${baseUrl}/api/availability/me`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: operator1Cookie },
+        body: JSON.stringify({ timezone: 'Asia/Dhaka', weeklySchedule, unavailableDates: [] }),
+      });
+      expect(res.status).toBe(200);
+
+      // Verify persistence via GET /api/availability/me
+      const getRes = await fetch(`${baseUrl}/api/availability/me`, {
+        headers: { Cookie: operator1Cookie },
+      });
+      const getJson = (await getRes.json()) as {
+        data: { weeklySchedule: Array<{ dayOfWeek: number; isWorking: boolean }> };
+      };
+      for (const d of getJson.data.weeklySchedule) {
+        expect(d.isWorking).toBe(workingDays.has(d.dayOfWeek));
+      }
+
+      // Verify patient slots match every day's working/off flag
+      for (const [dow, dateStr] of dateForDow.entries()) {
+        const slotsRes = await fetch(
+          `${baseUrl}/api/slots/doctor/${verifiedDoctorId}?date=${dateStr}`,
+        );
+        expect(slotsRes.status).toBe(200);
+        const slotsJson = (await slotsRes.json()) as {
+          data: { slots: unknown[]; availabilityConfigured: boolean };
+        };
+        expect(slotsJson.data.availabilityConfigured).toBe(true);
+        expect(slotsJson.data.slots).toHaveLength(workingDays.has(dow) ? 4 : 0);
+      }
+    };
+
+    // 1. Sunday–Thursday working, Friday/Saturday off
+    await saveWorkingDays(new Set([0, 1, 2, 3, 4]));
+    // 2. Saturday–Wednesday working, Thursday/Friday off
+    await saveWorkingDays(new Set([6, 0, 1, 2, 3]));
+    // 3. All 7 days working
+    await saveWorkingDays(new Set([0, 1, 2, 3, 4, 5, 6]));
+    // 4. Saturday & Sunday off (Monday–Friday working)
+    await saveWorkingDays(new Set([1, 2, 3, 4, 5]));
+    // 5. Change existing working day (Monday=1) into an off day
+    await saveWorkingDays(new Set([2, 3, 4, 5]));
+    // 6. Change existing off day (Saturday=6) into a working day
+    await saveWorkingDays(new Set([2, 3, 4, 5, 6]));
   });
 });

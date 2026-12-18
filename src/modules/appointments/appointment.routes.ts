@@ -35,7 +35,8 @@ export function createAppointmentRouter(
         return;
       }
 
-      const { doctorId, slotStart, consultationType, symptoms } = parsed.data;
+      const { doctorId, slotStart, consultationType, symptoms, contactPhone, medicalHistory } =
+        parsed.data;
       if (!Types.ObjectId.isValid(doctorId)) {
         res.status(400).json({ success: false, message: 'Invalid doctor ID.' });
         return;
@@ -128,6 +129,8 @@ export function createAppointmentRouter(
         consultationType,
         consultationFee: doctor.consultationFee,
         symptoms,
+        ...(contactPhone ? { contactPhone } : {}),
+        ...(medicalHistory ? { medicalHistory } : {}),
         status: 'pending',
         paymentStatus: 'pending',
       });

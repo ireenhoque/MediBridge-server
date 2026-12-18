@@ -10,6 +10,16 @@ export const createAppointmentSchema = z.object({
     .trim()
     .min(5, 'Please briefly describe your symptoms or reason for visit.')
     .max(1000),
+  contactPhone: z
+    .string()
+    .trim()
+    .max(30, 'Contact phone cannot exceed 30 characters.')
+    .optional(),
+  medicalHistory: z
+    .string()
+    .trim()
+    .max(1000, 'Medical history cannot exceed 1000 characters.')
+    .optional(),
 });
 
 export const updateAppointmentStatusSchema = z.object({

@@ -24,7 +24,7 @@ const envSchema = z.object({
     .transform((v) => v.toLowerCase())
     .default('bdt'),
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
   IMGBB_API_KEY: z.string().optional(),
   ADMIN_NAME: z.string().min(1).default('MediBridge Admin'),
   ADMIN_EMAIL: z.string().email().optional(),

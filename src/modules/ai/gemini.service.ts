@@ -178,11 +178,29 @@ export function createGeminiGateway(options: GeminiGatewayOptions = {}): AiGatew
           err && typeof err === 'object' && 'status' in err
             ? Number((err as { status?: number }).status)
             : 502;
+        const errMessage = err instanceof Error ? err.message.toLowerCase() : '';
 
         if (isAbort || status === 408 || status === 504) {
           throw new AiServiceError(
             'AI Health Assistant request timed out. Please try again shortly.',
             504,
+          );
+        }
+        if (
+          status === 401 ||
+          status === 403 ||
+          (status === 400 &&
+            (errMessage.includes('api key') || errMessage.includes('api_key_invalid')))
+        ) {
+          throw new AiServiceError(
+            'AI Health Assistant is currently unavailable because the Gemini API key is invalid or unauthorized.',
+            503,
+          );
+        }
+        if (status === 404) {
+          throw new AiServiceError(
+            'AI Health Assistant is currently unavailable because the configured Gemini model is not found or unsupported.',
+            503,
           );
         }
         if (status === 429) {
