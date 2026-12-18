@@ -3,6 +3,8 @@ import { Types } from 'mongoose';
 import { buildPaginationMetadata, escapeRegex } from '../../utils/pagination.js';
 import { DoctorAvailability } from '../availability/availability.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
+import { cancelPendingPaymentsForAppointment } from '../payments/payment.service.js';
+import type { StripeGateway } from '../payments/stripe.service.js';
 import {
   SLOT_DURATION_MS,
   generateDaySlots,
@@ -21,6 +23,7 @@ import {
 export function createAppointmentRouter(
   requireAuth: RequestHandler,
   requireRole: (...roles: ('patient' | 'operator' | 'admin')[]) => RequestHandler,
+  stripeGateway?: StripeGateway,
 ): Router {
   const router = Router();
   router.use(requireAuth);
@@ -251,6 +254,11 @@ export function createAppointmentRouter(
 
       appointment.status = 'cancelled';
       await appointment.save();
+      await cancelPendingPaymentsForAppointment(
+        appointment._id,
+        'Appointment cancelled before payment completed.',
+        stripeGateway,
+      );
 
       res.status(200).json({ success: true, data: appointment });
     } catch (error) {
@@ -310,6 +318,13 @@ export function createAppointmentRouter(
 
         appointment.status = nextStatus;
         await appointment.save();
+        if (nextStatus === 'cancelled' || nextStatus === 'rejected') {
+          await cancelPendingPaymentsForAppointment(
+            appointment._id,
+            `Appointment ${nextStatus} before payment completed.`,
+            stripeGateway,
+          );
+        }
 
         res.status(200).json({ success: true, data: appointment });
       } catch (error) {

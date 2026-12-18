@@ -10,6 +10,7 @@ export interface CreateCheckoutInput {
   currency: string;
   successUrl: string;
   cancelUrl: string;
+  idempotencyKey?: string;
 }
 
 export interface CheckoutSessionResult {
@@ -18,9 +19,27 @@ export interface CheckoutSessionResult {
   paymentIntentId?: string;
 }
 
+export interface CheckoutSessionState {
+  id: string;
+  status: string;
+  paymentStatus: string;
+  expiresAt?: number;
+}
+
 export interface StripeGateway {
   createCheckoutSession(input: CreateCheckoutInput): Promise<CheckoutSessionResult>;
+  retrieveCheckoutSession?(sessionId: string): Promise<CheckoutSessionState>;
+  expireCheckoutSession?(sessionId: string): Promise<CheckoutSessionState>;
   constructWebhookEvent(rawBody: Buffer, signature: string): Stripe.Event;
+}
+
+function toCheckoutSessionState(session: Stripe.Checkout.Session): CheckoutSessionState {
+  return {
+    id: session.id,
+    status: session.status ?? 'unknown',
+    paymentStatus: session.payment_status,
+    ...(typeof session.expires_at === 'number' ? { expiresAt: session.expires_at } : {}),
+  };
 }
 
 export function createStripeGateway(): StripeGateway {
@@ -39,7 +58,7 @@ export function createStripeGateway(): StripeGateway {
   return {
     async createCheckoutSession(input) {
       const stripe = getClient();
-      const session = await stripe.checkout.sessions.create({
+      const params: Stripe.Checkout.SessionCreateParams = {
         mode: 'payment',
         customer_email: input.patientEmail,
         line_items: [
@@ -67,7 +86,13 @@ export function createStripeGateway(): StripeGateway {
         },
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
-      });
+      };
+
+      const session = input.idempotencyKey
+        ? await stripe.checkout.sessions.create(params, {
+            idempotencyKey: input.idempotencyKey,
+          })
+        : await stripe.checkout.sessions.create(params);
 
       if (!session.url) {
         throw new Error('Stripe did not return a checkout URL.');
@@ -79,6 +104,18 @@ export function createStripeGateway(): StripeGateway {
         paymentIntentId:
           typeof session.payment_intent === 'string' ? session.payment_intent : undefined,
       };
+    },
+
+    async retrieveCheckoutSession(sessionId) {
+      const stripe = getClient();
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      return toCheckoutSessionState(session);
+    },
+
+    async expireCheckoutSession(sessionId) {
+      const stripe = getClient();
+      const session = await stripe.checkout.sessions.expire(sessionId);
+      return toCheckoutSessionState(session);
     },
 
     constructWebhookEvent(rawBody, signature) {

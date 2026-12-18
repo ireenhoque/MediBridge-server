@@ -89,7 +89,10 @@ export function createApp(
   app.use('/api/doctors', createDoctorRouter(requireAuth, requireRole));
   app.use('/api/availability', createAvailabilityRouter(requireAuth, requireRole));
   app.use('/api/slots', createSlotRouter(requireAuth, requireRole));
-  app.use('/api/appointments', createAppointmentRouter(requireAuth, requireRole));
+  app.use(
+    '/api/appointments',
+    createAppointmentRouter(requireAuth, requireRole, stripeGateway),
+  );
   app.use('/api/payments', createPaymentRouter(stripeGateway, requireAuth, requireRole));
   app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole, db));
   app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));

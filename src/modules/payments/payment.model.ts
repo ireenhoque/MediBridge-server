@@ -42,6 +42,8 @@ export interface IPayment extends Document {
   invoiceGeneratedAt?: Date;
   invoiceSnapshot?: IInvoiceSnapshot;
   failureReason?: string;
+  requiresReconciliation?: boolean;
+  reconciliationReason?: string;
   metadata?: Record<string, string>;
   createdAt: Date;
   updatedAt: Date;
@@ -103,6 +105,8 @@ const paymentSchema = new Schema<IPayment>(
       required: false,
     },
     failureReason: { type: String, trim: true },
+    requiresReconciliation: { type: Boolean, default: false },
+    reconciliationReason: { type: String, trim: true },
     metadata: { type: Map, of: String },
   },
   { timestamps: true },
