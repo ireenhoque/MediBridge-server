@@ -156,8 +156,11 @@ export function createAiRouter(
   rateLimitConfig: RateLimitConfig = { windowMs: 60_000, maxRequests: 15 },
 ): Router {
   const router = Router();
-  // In-memory, process-local rate-limit store. Resets on server restart and is
-  // insufficient for consistent enforcement across multiple server instances.
+  // In-memory, process-local rate-limit store. Resets on cold start and each
+  // warm serverless instance keeps its own map, so this is a best-effort
+  // per-instance limit rather than a global quota. For strict enforcement in
+  // production, combine Vercel Firewall/WAF rate limiting with provider-side
+  // Gemini quotas/billing alerts, or replace this map with a shared store later.
   const requestLog = new Map<string, number[]>();
   let lastCleanupAt = Date.now();
 

@@ -15,6 +15,7 @@ import {
   ImageUploadServiceError,
   isAllowedImageMimeType,
   MAX_PROFILE_IMAGE_BYTES,
+  MAX_PROFILE_IMAGE_SIZE_LABEL,
   type ImageUploadGateway,
 } from './imgbb.service.js';
 import { UserProfile } from './userProfile.model.js';
@@ -56,7 +57,7 @@ export function createUserRouter(
         if (status === 413) {
           res.status(413).json({
             success: false,
-            message: 'Image file size must not exceed 5 MB.',
+            message: `Image file size must not exceed ${MAX_PROFILE_IMAGE_SIZE_LABEL}.`,
           });
           return;
         }
@@ -174,7 +175,7 @@ export function createUserRouter(
         if (buffer.length > MAX_PROFILE_IMAGE_BYTES) {
           res.status(413).json({
             success: false,
-            message: 'Image file size must not exceed 5 MB.',
+            message: `Image file size must not exceed ${MAX_PROFILE_IMAGE_SIZE_LABEL}.`,
           });
           return;
         }

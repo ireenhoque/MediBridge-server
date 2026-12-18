@@ -4,7 +4,7 @@ import express, { type Application } from 'express';
 import type { Db } from 'mongodb';
 import mongoose from 'mongoose';
 import type { AuthInstance } from './config/auth.js';
-import { env } from './config/env.js';
+import { env, isPaymentsEnabled } from './config/env.js';
 import { createAuthGuards } from './middlewares/authMiddleware.js';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler.js';
 import { createAiRouter } from './modules/ai/ai.routes.js';
@@ -69,6 +69,13 @@ export function createApp(
   app.post(
     '/api/payments/webhook',
     express.raw({ type: 'application/json' }),
+    (req, res, next) => {
+      if (!isPaymentsEnabled) {
+        res.status(503).json({ success: false, message: 'Payments are currently disabled.' });
+        return;
+      }
+      next();
+    },
     createStripeWebhookHandler(stripeGateway),
   );
 

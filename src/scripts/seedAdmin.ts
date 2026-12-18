@@ -14,7 +14,7 @@ export interface SeedAdminOptions {
 }
 
 export interface SeedAdminResult {
-  status: 'created' | 'updated' | 'already_exists';
+  status: 'created' | 'already_exists';
   email: string;
 }
 
@@ -48,21 +48,14 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
 
     if (existing) {
       if (existing.role === 'admin') {
+        // Never reset or overwrite an existing admin account's credentials here.
         return { status: 'already_exists', email };
       }
 
-      await usersCollection.updateOne(
-        { _id: existing._id },
-        {
-          $set: {
-            role: 'admin',
-            verificationStatus: 'none',
-            emailVerified: true,
-            updatedAt: new Date(),
-          },
-        },
+      throw new Error(
+        `Refusing to promote existing non-admin account (${email}) to admin. ` +
+          'Use a different ADMIN_EMAIL for initial admin bootstrap, or perform an explicit authorized promotion.',
       );
-      return { status: 'updated', email };
     }
 
     if (!auth) {

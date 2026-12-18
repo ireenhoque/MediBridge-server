@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { Types } from 'mongoose';
 import type Stripe from 'stripe';
-import { env } from '../../config/env.js';
+import { env, isPaymentsEnabled } from '../../config/env.js';
 import { Appointment } from '../appointments/appointment.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import { generateConsultationInvoicePdf } from './invoice.service.js';
@@ -551,6 +551,11 @@ export function createPaymentRouter(
   // Patient: create Stripe Checkout Session for own eligible appointment
   router.post('/checkout-session', requireRole('patient'), async (req, res, next) => {
     try {
+      if (!isPaymentsEnabled) {
+        res.status(503).json({ success: false, message: 'Payments are currently disabled.' });
+        return;
+      }
+
       const parsed = createCheckoutSessionSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({

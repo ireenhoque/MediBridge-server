@@ -30,6 +30,8 @@ const validProductionEnv = {
   CLIENT_URL: 'https://medibridge.example.com/',
   BETTER_AUTH_URL: 'https://medibridge-api.example.com/',
   BETTER_AUTH_SECRET: 'prod-secret-that-is-longer-than-thirty-two-characters',
+  STRIPE_SECRET_KEY: 'sk_test_example_key_for_validation',
+  STRIPE_WEBHOOK_SECRET: 'whsec_example_secret_for_validation',
 };
 
 describe('Stage 13.8 — Deployment readiness', () => {
@@ -72,6 +74,42 @@ describe('Stage 13.8 — Deployment readiness', () => {
       expect(fields.BETTER_AUTH_SECRET).toBeTruthy();
       expect(fields.CLIENT_URL).toBeTruthy();
       expect(fields.BETTER_AUTH_URL).toBeTruthy();
+      expect(fields.STRIPE_SECRET_KEY).toBeTruthy();
+      expect(fields.STRIPE_WEBHOOK_SECRET).toBeTruthy();
+    }
+
+    const placeholderStripe = envSchema.safeParse({
+      ...validProductionEnv,
+      STRIPE_SECRET_KEY: 'sk_test_your_stripe_secret_key',
+      STRIPE_WEBHOOK_SECRET: 'whsec_your_stripe_webhook_secret',
+    });
+    expect(placeholderStripe.success).toBe(false);
+    if (!placeholderStripe.success) {
+      const fields = placeholderStripe.error.flatten().fieldErrors;
+      expect(fields.STRIPE_SECRET_KEY).toBeTruthy();
+      expect(fields.STRIPE_WEBHOOK_SECRET).toBeTruthy();
+    }
+
+    const missingWebhookSecret = envSchema.safeParse({
+      ...validProductionEnv,
+      STRIPE_WEBHOOK_SECRET: undefined,
+    });
+    expect(missingWebhookSecret.success).toBe(false);
+    if (!missingWebhookSecret.success) {
+      const fields = missingWebhookSecret.error.flatten().fieldErrors;
+      expect(fields.STRIPE_WEBHOOK_SECRET).toBeTruthy();
+      expect(fields.STRIPE_SECRET_KEY).toBeUndefined();
+    }
+
+    const paymentsDisabled = envSchema.safeParse({
+      ...validProductionEnv,
+      PAYMENTS_ENABLED: 'false',
+      STRIPE_SECRET_KEY: undefined,
+      STRIPE_WEBHOOK_SECRET: undefined,
+    });
+    expect(paymentsDisabled.success).toBe(true);
+    if (paymentsDisabled.success) {
+      expect(paymentsDisabled.data.PAYMENTS_ENABLED).toBe('false');
     }
 
     const devDefaults = envSchema.safeParse({ BETTER_AUTH_SECRET: 'dev-secret-short', CLIENT_URL: 'http://localhost:3000', BETTER_AUTH_URL: 'http://localhost:5000' });

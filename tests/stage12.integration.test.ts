@@ -234,7 +234,9 @@ describe('Stage 12 — ImageBB Profile Image Upload', () => {
     expect(spoofedRes.status).toBe(400);
   });
 
-  it('Rejects oversized image uploads (> 5 MB) with 413', async () => {
+  it('Rejects oversized image uploads (> 4 MB, below Vercel body limit) with 413', async () => {
+    expect(MAX_PROFILE_IMAGE_BYTES).toBe(4 * 1024 * 1024);
+
     const oversized = Buffer.alloc(MAX_PROFILE_IMAGE_BYTES + 1024, 0x00);
     VALID_PNG_BUFFER.copy(oversized, 0);
 
@@ -244,6 +246,8 @@ describe('Stage 12 — ImageBB Profile Image Upload', () => {
       body: oversized,
     });
     expect(res.status).toBe(413);
+    const json = (await res.json()) as { message: string };
+    expect(json.message).toContain('4 MB');
   });
 
   it('Handles missing ImageBB API key (503) safely without leaking secrets', async () => {

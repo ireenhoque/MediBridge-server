@@ -5,6 +5,28 @@ dotenv.config();
 
 const DEV_BETTER_AUTH_SECRET = 'medibridge-dev-secret-change-in-production';
 
+function isPlaceholderStripeSecretKey(value?: string): boolean {
+  if (!value) return true;
+  const trimmed = value.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed.includes('<') ||
+    trimmed.startsWith('your') ||
+    trimmed.includes('your_stripe_secret_key')
+  );
+}
+
+function isPlaceholderStripeWebhookSecret(value?: string): boolean {
+  if (!value) return true;
+  const trimmed = value.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed.includes('<') ||
+    trimmed.startsWith('your') ||
+    trimmed.includes('your_stripe_webhook_secret')
+  );
+}
+
 const normalizedUrl = z
   .string()
   .trim()
@@ -24,6 +46,7 @@ export const envSchema = z
     BETTER_AUTH_URL: normalizedUrl.default('http://localhost:5000'),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
+    PAYMENTS_ENABLED: z.enum(['true', 'false']).default('true'),
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     STRIPE_CURRENCY: z
@@ -73,6 +96,21 @@ export const envSchema = z
     if (new URL(data.BETTER_AUTH_URL).protocol !== 'https:') {
       issue('BETTER_AUTH_URL', 'BETTER_AUTH_URL must use HTTPS in production.');
     }
+
+    if (data.PAYMENTS_ENABLED === 'true') {
+      if (isPlaceholderStripeSecretKey(data.STRIPE_SECRET_KEY)) {
+        issue(
+          'STRIPE_SECRET_KEY',
+          'STRIPE_SECRET_KEY must be configured when payments are enabled in production.',
+        );
+      }
+      if (isPlaceholderStripeWebhookSecret(data.STRIPE_WEBHOOK_SECRET)) {
+        issue(
+          'STRIPE_WEBHOOK_SECRET',
+          'STRIPE_WEBHOOK_SECRET must be configured when payments are enabled in production.',
+        );
+      }
+    }
   });
 
 const parsed = envSchema.safeParse(process.env);
@@ -91,9 +129,10 @@ export const isGoogleOAuthConfigured = Boolean(
     !env.GOOGLE_CLIENT_SECRET.startsWith('your-'),
 );
 
+export const isPaymentsEnabled = env.PAYMENTS_ENABLED === 'true';
+
 export const isStripeConfigured = Boolean(
-  env.STRIPE_SECRET_KEY &&
-    !env.STRIPE_SECRET_KEY.includes('your_stripe_secret_key'),
+  isPaymentsEnabled && !isPlaceholderStripeSecretKey(env.STRIPE_SECRET_KEY),
 );
 
 export const isGeminiConfigured = Boolean(

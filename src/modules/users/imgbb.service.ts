@@ -8,7 +8,11 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
-export const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+// Vercel rejects request bodies above ~4.5 MB before they reach the function.
+// Cap the image at 4 MiB (4,194,304 bytes) to leave headroom for request headers
+// (and any multipart framing if the upload transport changes).
+export const MAX_PROFILE_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+export const MAX_PROFILE_IMAGE_SIZE_LABEL = '4 MB';
 export const DEFAULT_IMGBB_TIMEOUT_MS = 15_000;
 
 export class ImageUploadServiceError extends Error {
