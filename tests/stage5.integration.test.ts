@@ -306,4 +306,36 @@ describe('Stage 5 — Dashboards, Consultation Records, Profile & Admin Users', 
     expect(json.data.length).toBeGreaterThanOrEqual(5);
     expect(json.data[0].password).toBeUndefined();
   });
+
+  it('Allows admin to view and update own profile safely without exposing credentials', async () => {
+    const patchRes = await fetch(`${baseUrl}/api/users/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Updated Stage5 Admin',
+        phone: '+8801711111111',
+        bio: 'Platform operations lead.',
+        userId: 'other-user-id',
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchJson = (await patchRes.json()) as {
+      data: { name: string; phone: string; bio: string; role: string };
+    };
+    expect(patchJson.data.name).toBe('Updated Stage5 Admin');
+    expect(patchJson.data.phone).toBe('+8801711111111');
+    expect(patchJson.data.bio).toBe('Platform operations lead.');
+    expect(patchJson.data.role).toBe('admin');
+
+    const meRes = await fetch(`${baseUrl}/api/users/me`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(meRes.status).toBe(200);
+    const meJson = (await meRes.json()) as {
+      data: { name: string; role: string; password?: string };
+    };
+    expect(meJson.data.name).toBe('Updated Stage5 Admin');
+    expect(meJson.data.role).toBe('admin');
+    expect(meJson.data.password).toBeUndefined();
+  });
 });

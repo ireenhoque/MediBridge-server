@@ -355,6 +355,24 @@ describe('Stage 12 — ImageBB Profile Image Upload', () => {
       failGateway.uploadImage({ buffer: VALID_PNG_BUFFER, mimeType: 'image/png' }),
     ).rejects.toMatchObject({ statusCode: 502 });
 
+    const maintenanceGateway = createImgbbGateway({
+      apiKey: secretKey,
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            status_code: 400,
+            error: { message: 'Imgbb is currently down for maintenance.', code: 100 },
+          }),
+          { status: 400 },
+        )) as typeof fetch,
+    });
+    await expect(
+      maintenanceGateway.uploadImage({ buffer: VALID_PNG_BUFFER, mimeType: 'image/png' }),
+    ).rejects.toMatchObject({
+      statusCode: 503,
+      message: 'ImageBB is temporarily down for maintenance. Please try again later.',
+    });
+
     const malformedGateway = createImgbbGateway({
       apiKey: secretKey,
       fetchFn: (async () =>

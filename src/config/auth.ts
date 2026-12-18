@@ -59,6 +59,16 @@ export function createAuth(db: Db, client?: MongoClient) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/update-user') {
+          const updateBody = (ctx.body ?? {}) as Record<string, unknown>;
+          if ('role' in updateBody || 'verificationStatus' in updateBody) {
+            throw new APIError('FORBIDDEN', {
+              message: 'Changing your own role or verification status is not allowed.',
+            });
+          }
+          return;
+        }
+
         if (ctx.path !== '/sign-up/email') {
           return;
         }
@@ -103,6 +113,16 @@ export function createAuth(db: Db, client?: MongoClient) {
                 verificationStatus: safeRole === 'operator' ? 'pending' : 'none',
               },
             };
+          },
+        },
+        update: {
+          before: async (user) => {
+            if ('role' in user || 'verificationStatus' in user) {
+              throw new APIError('FORBIDDEN', {
+                message:
+                  'User role and verification status cannot be modified through self-service profile updates.',
+              });
+            }
           },
         },
       },

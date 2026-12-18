@@ -273,6 +273,180 @@ describe('Stage 1 — MongoDB, Better Auth, Roles & Admin Seed', () => {
     expect(adminRes.status).toBe(200);
   });
 
+  it('17. Prevents self-service role escalation and role changes via Better Auth update-user', async () => {
+    const signUp = async (name: string, email: string, password: string, role: string) => {
+      const res = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password, role }),
+      });
+      expect(res.status).toBe(200);
+      return extractCookieHeader(res);
+    };
+
+    const attemptRoleUpdate = (cookie: string, body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/auth/update-user`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+
+    const getStoredRole = async (email: string) => {
+      const doc = await db.collection('user').findOne({ email });
+      return { role: doc?.role, verificationStatus: doc?.verificationStatus, name: doc?.name };
+    };
+
+    // Normal public registrations must still work with their requested roles.
+    const patientEmail = 'rbac-patient@medibridge.demo';
+    const doctorEmail = 'rbac-doctor@medibridge.demo';
+    const patientCookie = await signUp('Rbac Patient', patientEmail, 'PatientPassword1', 'patient');
+    const doctorCookie = await signUp('Dr. Rbac Doctor', doctorEmail, 'DoctorPassword1', 'operator');
+
+    expect(await getStoredRole(patientEmail)).toMatchObject({
+      role: 'patient',
+      verificationStatus: 'none',
+    });
+    expect(await getStoredRole(doctorEmail)).toMatchObject({
+      role: 'operator',
+      verificationStatus: 'pending',
+    });
+
+    // Public admin registration remains impossible.
+    const adminSignupRes = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Public Admin Attempt',
+        email: 'rbac-public-admin@medibridge.demo',
+        password: 'AdminPassword1',
+        role: 'admin',
+      }),
+    });
+    expect(adminSignupRes.status).toBe(403);
+    expect(await db.collection('user').findOne({ email: 'rbac-public-admin@medibridge.demo' })).toBeNull();
+
+    // 1. Patient attempts to promote to admin.
+    const patientToAdmin = await attemptRoleUpdate(patientCookie, { role: 'admin' });
+    expect(patientToAdmin.status).toBe(403);
+    expect((await getStoredRole(patientEmail)).role).toBe('patient');
+    const patientMeAfterAdminAttempt = await fetch(`${baseUrl}/api/users/me`, {
+      headers: { Cookie: patientCookie },
+    });
+    expect(patientMeAfterAdminAttempt.status).toBe(200);
+    expect(
+      ((await patientMeAfterAdminAttempt.json()) as { data: { role: string } }).data.role,
+    ).toBe('patient');
+    expect(
+      (await fetch(`${baseUrl}/api/admin/status`, { headers: { Cookie: patientCookie } })).status,
+    ).toBe(403);
+    expect(
+      (await fetch(`${baseUrl}/api/admin/doctors`, { headers: { Cookie: patientCookie } })).status,
+    ).toBe(403);
+    expect(
+      (await fetch(`${baseUrl}/api/users/admin/list`, { headers: { Cookie: patientCookie } })).status,
+    ).toBe(403);
+
+    // 2. Patient attempts to change role to operator.
+    const patientToOperator = await attemptRoleUpdate(patientCookie, { role: 'operator' });
+    expect(patientToOperator.status).toBe(403);
+    expect((await getStoredRole(patientEmail)).role).toBe('patient');
+    const patientMeAfterOperatorAttempt = await fetch(`${baseUrl}/api/users/me`, {
+      headers: { Cookie: patientCookie },
+    });
+    expect(
+      ((await patientMeAfterOperatorAttempt.json()) as { data: { role: string } }).data.role,
+    ).toBe('patient');
+    expect(
+      (await fetch(`${baseUrl}/api/operator/status`, { headers: { Cookie: patientCookie } })).status,
+    ).toBe(403);
+
+    // 3. Doctor attempts to promote to admin.
+    const doctorToAdmin = await attemptRoleUpdate(doctorCookie, { role: 'admin' });
+    expect(doctorToAdmin.status).toBe(403);
+    expect((await getStoredRole(doctorEmail)).role).toBe('operator');
+    const doctorMeAfterAdminAttempt = await fetch(`${baseUrl}/api/users/me`, {
+      headers: { Cookie: doctorCookie },
+    });
+    expect(doctorMeAfterAdminAttempt.status).toBe(200);
+    expect(
+      ((await doctorMeAfterAdminAttempt.json()) as { data: { role: string } }).data.role,
+    ).toBe('operator');
+    expect(
+      (await fetch(`${baseUrl}/api/admin/status`, { headers: { Cookie: doctorCookie } })).status,
+    ).toBe(403);
+    expect(
+      (await fetch(`${baseUrl}/api/admin/payments`, { headers: { Cookie: doctorCookie } })).status,
+    ).toBe(403);
+
+    // 4. Doctor attempts to change role to patient.
+    const doctorToPatient = await attemptRoleUpdate(doctorCookie, { role: 'patient' });
+    expect(doctorToPatient.status).toBe(403);
+    expect((await getStoredRole(doctorEmail)).role).toBe('operator');
+    const doctorMeAfterPatientAttempt = await fetch(`${baseUrl}/api/users/me`, {
+      headers: { Cookie: doctorCookie },
+    });
+    expect(
+      ((await doctorMeAfterPatientAttempt.json()) as { data: { role: string } }).data.role,
+    ).toBe('operator');
+    expect(
+      (await fetch(`${baseUrl}/api/operator/status`, { headers: { Cookie: doctorCookie } })).status,
+    ).toBe(200);
+
+    // Mixed payload containing allowed fields plus role must not change the role.
+    const mixedAttempt = await attemptRoleUpdate(patientCookie, {
+      name: 'Sneaky Role Change',
+      role: 'admin',
+    });
+    expect(mixedAttempt.status).toBe(403);
+    expect(await getStoredRole(patientEmail)).toMatchObject({
+      role: 'patient',
+      name: 'Rbac Patient',
+    });
+
+    // Legitimate self-service updates (name) still work without altering role.
+    const nameUpdate = await attemptRoleUpdate(patientCookie, { name: 'Rbac Patient Renamed' });
+    expect(nameUpdate.status).toBe(200);
+    expect(await getStoredRole(patientEmail)).toMatchObject({
+      role: 'patient',
+      name: 'Rbac Patient Renamed',
+    });
+
+    // Existing admin can still sign in, access admin endpoints, update profile, and cannot be demoted.
+    const adminSeedResult = await seedAdmin({
+      name: 'MediBridge Admin',
+      email: 'admin@medibridge.demo',
+      password: 'MediBridge@2026!',
+      auth,
+      db,
+    });
+    expect(['created', 'already_exists']).toContain(adminSeedResult.status);
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@medibridge.demo', password: 'MediBridge@2026!' }),
+    });
+    expect(adminLoginRes.status).toBe(200);
+    const adminCookie = extractCookieHeader(adminLoginRes);
+
+    const adminDemoteAttempt = await attemptRoleUpdate(adminCookie, { role: 'patient' });
+    expect(adminDemoteAttempt.status).toBe(403);
+    expect((await getStoredRole('admin@medibridge.demo')).role).toBe('admin');
+    expect(
+      (await fetch(`${baseUrl}/api/admin/status`, { headers: { Cookie: adminCookie } })).status,
+    ).toBe(200);
+    expect(
+      (await fetch(`${baseUrl}/api/admin/doctors`, { headers: { Cookie: adminCookie } })).status,
+    ).toBe(200);
+
+    const adminNameUpdate = await attemptRoleUpdate(adminCookie, { name: 'MediBridge Admin' });
+    expect(adminNameUpdate.status).toBe(200);
+    expect(await getStoredRole('admin@medibridge.demo')).toMatchObject({
+      role: 'admin',
+      name: 'MediBridge Admin',
+    });
+  });
+
   it('15. Google OAuth configuration flag reflects environment variables', () => {
     expect(typeof isGoogleOAuthConfigured).toBe('boolean');
   });
@@ -309,5 +483,5 @@ describe('Stage 1 — MongoDB, Better Auth, Roles & Admin Seed', () => {
     expect(secondOut).toContain(`Admin seed result [already_exists] for ${cliEmail}`);
     expect(secondErr).not.toContain('MongoClientClosedError');
     expect(secondErr).not.toContain('MongoExpiredSessionError');
-  }, 30_000);
+  }, 60_000);
 });

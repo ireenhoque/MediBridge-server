@@ -108,6 +108,21 @@ export function createImgbbGateway(options: ImgbbGatewayOptions = {}): ImageUplo
         });
 
         if (!response.ok) {
+          let providerMsg = '';
+          try {
+            const errJson = (await response.json()) as { error?: { message?: unknown } };
+            if (typeof errJson?.error?.message === 'string') {
+              providerMsg = errJson.error.message.toLowerCase();
+            }
+          } catch {
+            // Ignore non-JSON error body
+          }
+          if (providerMsg.includes('maintenance')) {
+            throw new ImageUploadServiceError(
+              'ImageBB is temporarily down for maintenance. Please try again later.',
+              503,
+            );
+          }
           throw new ImageUploadServiceError(
             'Unable to upload image to ImageBB right now. Please try again.',
             502,

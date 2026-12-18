@@ -29,14 +29,17 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
 
   let db = options.db;
   let auth = options.auth;
+  let mongoClient: import('mongodb').MongoClient | undefined;
   let managedConnection = false;
+  let authInitialized = false;
 
-  if (!db || !auth) {
+  if (!db) {
     const conn = await connectDatabase();
     db = conn.db;
-    auth = createAuth(conn.db, conn.client);
-    await auth.$context;
+    mongoClient = conn.client;
     managedConnection = true;
+  } else if (!auth) {
+    throw new Error('AuthInstance must be provided when passing a custom Db.');
   }
 
   try {
@@ -61,6 +64,12 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
       );
       return { status: 'updated', email };
     }
+
+    if (!auth) {
+      auth = createAuth(db, mongoClient);
+    }
+    await auth.$context;
+    authInitialized = true;
 
     const created = await auth.api.signUpEmail({
       body: {
@@ -89,6 +98,10 @@ export async function seedAdmin(options: SeedAdminOptions = {}): Promise<SeedAdm
     return { status: 'created', email };
   } finally {
     if (managedConnection) {
+      if (authInitialized) {
+        // Allow Better Auth's fire-and-forget MongoDB index setup to finish before closing the client
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 1500));
+      }
       await closeDatabase();
     }
   }
