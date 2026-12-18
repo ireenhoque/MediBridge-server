@@ -35,5 +35,8 @@ const departmentSchema = new Schema<IDepartment>(
   { timestamps: true },
 );
 
+// Admin listing: filter by active status while sorting alphabetically by name.
+departmentSchema.index({ isActive: 1, name: 1, _id: 1 });
+
 export const Department =
   mongoose.models.Department || mongoose.model<IDepartment>('Department', departmentSchema);

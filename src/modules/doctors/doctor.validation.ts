@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanQuerySchema, paginationQuerySchema } from '../../utils/pagination.js';
 
 export const upsertDoctorProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
@@ -33,3 +34,14 @@ export const doctorQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(9),
 });
+
+export const adminDoctorQuerySchema = paginationQuerySchema
+  .extend({
+    search: z.string().trim().max(100).optional(),
+    specialty: z.string().trim().max(100).optional(),
+    department: z.string().trim().max(80).optional(),
+    verificationStatus: z.enum(['pending', 'verified', 'rejected']).optional(),
+    consultationType: z.enum(['in-person', 'online', 'both']).optional(),
+    isActive: booleanQuerySchema.optional(),
+  })
+  .strict();

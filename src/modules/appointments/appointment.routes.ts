@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { Types } from 'mongoose';
+import { buildPaginationMetadata, escapeRegex } from '../../utils/pagination.js';
 import { DoctorAvailability } from '../availability/availability.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import {
@@ -10,7 +11,9 @@ import {
 import { Appointment, type AppointmentStatus } from './appointment.model.js';
 import {
   ALLOWED_OPERATOR_TRANSITIONS,
+  adminAppointmentQuerySchema,
   createAppointmentSchema,
+  parseDateQueryBoundary,
   updateAppointmentStatusSchema,
   updateConsultationSchema,
 } from './appointment.validation.js';
@@ -386,10 +389,100 @@ export function createAdminAppointmentRouter(
   const router = Router();
   router.use(requireAuth, requireRole('admin'));
 
-  router.get('/', async (_req, res, next) => {
+  router.get('/', async (req, res, next) => {
     try {
-      const appointments = await Appointment.find().sort({ createdAt: -1 }).lean();
-      res.status(200).json({ success: true, data: appointments });
+      const parsed = adminAppointmentQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid appointment query parameters.',
+          errors: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const {
+        patient,
+        doctor,
+        status,
+        paymentStatus,
+        from,
+        to,
+        sortBy,
+        sortOrder,
+        page,
+        limit,
+      } = parsed.data;
+
+      const fromDate = from ? parseDateQueryBoundary(from, false) : undefined;
+      const toDate = to ? parseDateQueryBoundary(to, true) : undefined;
+      if (fromDate && toDate && fromDate > toDate) {
+        res.status(400).json({
+          success: false,
+          message: 'The start date cannot be after the end date.',
+        });
+        return;
+      }
+
+      const filter: Record<string, unknown> = {};
+      const andFilters: Record<string, unknown>[] = [];
+
+      if (patient) {
+        const regex = new RegExp(escapeRegex(patient), 'i');
+        andFilters.push({
+          $or: [{ patientName: regex }, { patientEmail: regex }, { patientId: regex }],
+        });
+      }
+
+      if (doctor) {
+        const regex = new RegExp(escapeRegex(doctor), 'i');
+        const doctorMatch: Record<string, unknown>[] = [
+          { doctorName: regex },
+          { doctorUserId: regex },
+        ];
+        if (Types.ObjectId.isValid(doctor)) {
+          doctorMatch.push({ doctorId: new Types.ObjectId(doctor) });
+        }
+        andFilters.push({ $or: doctorMatch });
+      }
+
+      if (status) {
+        filter.status = status;
+      }
+      if (paymentStatus) {
+        filter.paymentStatus = paymentStatus;
+      }
+      if (fromDate || toDate) {
+        const slotRange: Record<string, Date> = {};
+        if (fromDate) slotRange.$gte = fromDate;
+        if (toDate) slotRange.$lte = toDate;
+        filter.slotStart = slotRange;
+      }
+      if (andFilters.length > 0) {
+        filter.$and = andFilters;
+      }
+
+      const direction = sortOrder === 'asc' ? 1 : -1;
+      const sort: Record<string, 1 | -1> = {
+        [sortBy]: direction,
+        _id: direction,
+      };
+
+      const skip = (page - 1) * limit;
+      const [appointments, total] = await Promise.all([
+        Appointment.find(filter)
+          .sort(sort)
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Appointment.countDocuments(filter),
+      ]);
+
+      res.status(200).json({
+        success: true,
+        data: appointments,
+        pagination: buildPaginationMetadata(page, limit, total),
+      });
     } catch (error) {
       next(error);
     }

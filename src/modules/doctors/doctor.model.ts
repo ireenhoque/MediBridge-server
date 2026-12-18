@@ -61,6 +61,9 @@ const doctorProfileSchema = new Schema<IDoctorProfile>(
 );
 
 doctorProfileSchema.index({ verificationStatus: 1, isActive: 1, departmentSlug: 1, consultationFee: 1 });
+// Admin listing: default newest-first and verification-status-filtered newest-first.
+doctorProfileSchema.index({ createdAt: -1, _id: -1 });
+doctorProfileSchema.index({ verificationStatus: 1, createdAt: -1, _id: -1 });
 
 export const DoctorProfile =
   mongoose.models.DoctorProfile ||

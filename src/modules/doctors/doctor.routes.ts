@@ -1,9 +1,14 @@
 import { Router, type RequestHandler } from 'express';
 import { ObjectId, type Db } from 'mongodb';
 import { Types } from 'mongoose';
+import {
+  buildPaginationMetadata,
+  escapeRegex,
+} from '../../utils/pagination.js';
 import { Department } from '../departments/department.model.js';
 import { DoctorProfile } from './doctor.model.js';
 import {
+  adminDoctorQuerySchema,
   doctorQuerySchema,
   upsertDoctorProfileSchema,
   verifyDoctorSchema,
@@ -13,10 +18,6 @@ const PUBLIC_DOCTOR_PROJECTION = {
   userId: 0,
   __v: 0,
 } as const;
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 export function createDoctorRouter(
   requireAuth: RequestHandler,
@@ -232,10 +233,64 @@ export function createAdminDoctorRouter(
   const router = Router();
   router.use(requireAuth, requireRole('admin'));
 
-  router.get('/', async (_req, res, next) => {
+  router.get('/', async (req, res, next) => {
     try {
-      const doctors = await DoctorProfile.find().sort({ createdAt: -1 }).lean();
-      res.status(200).json({ success: true, data: doctors });
+      const parsed = adminDoctorQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid doctor query parameters.',
+          errors: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const {
+        search,
+        specialty,
+        department,
+        verificationStatus,
+        consultationType,
+        isActive,
+        page,
+        limit,
+      } = parsed.data;
+
+      const filter: Record<string, unknown> = {};
+      if (search) {
+        filter.fullName = new RegExp(escapeRegex(search), 'i');
+      }
+      if (specialty) {
+        filter.specialty = new RegExp(escapeRegex(specialty), 'i');
+      }
+      if (department) {
+        filter.departmentSlug = department.toLowerCase();
+      }
+      if (verificationStatus) {
+        filter.verificationStatus = verificationStatus;
+      }
+      if (consultationType) {
+        filter.consultationType = consultationType;
+      }
+      if (isActive !== undefined) {
+        filter.isActive = isActive;
+      }
+
+      const skip = (page - 1) * limit;
+      const [doctors, total] = await Promise.all([
+        DoctorProfile.find(filter)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        DoctorProfile.countDocuments(filter),
+      ]);
+
+      res.status(200).json({
+        success: true,
+        data: doctors,
+        pagination: buildPaginationMetadata(page, limit, total),
+      });
     } catch (error) {
       next(error);
     }

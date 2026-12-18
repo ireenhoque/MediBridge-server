@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { booleanQuerySchema, paginationQuerySchema } from '../../utils/pagination.js';
 
 const iconEnum = z.enum(['heart', 'brain', 'baby', 'sparkles', 'bone', 'stethoscope']);
 
@@ -18,3 +19,10 @@ export const createDepartmentSchema = z.object({
 });
 
 export const updateDepartmentSchema = createDepartmentSchema.partial();
+
+export const adminDepartmentQuerySchema = paginationQuerySchema
+  .extend({
+    search: z.string().trim().max(100).optional(),
+    isActive: booleanQuerySchema.optional(),
+  })
+  .strict();

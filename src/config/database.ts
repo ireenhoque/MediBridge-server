@@ -11,6 +11,13 @@ export interface DatabaseConnectionResult {
   db: Db;
 }
 
+async function ensureUserCollectionIndexes(db: Db): Promise<void> {
+  await db.collection('user').createIndexes([
+    { key: { createdAt: -1, _id: -1 }, name: 'admin_user_createdAt_desc_id_desc' },
+    { key: { role: 1, createdAt: -1, _id: -1 }, name: 'admin_user_role_createdAt_desc_id_desc' },
+  ]);
+}
+
 /**
  * Connects both the native MongoDB driver (for Better Auth) and Mongoose (for domain models).
  * Guards against duplicate connections and verifies connectivity with a ping command.
@@ -34,6 +41,7 @@ export async function connectDatabase(uriOverride?: string): Promise<DatabaseCon
       await mongoClient.connect();
       mongoDb = mongoClient.db(dbName);
       await mongoDb.command({ ping: 1 });
+      await ensureUserCollectionIndexes(mongoDb);
     }
 
     if (mongoose.connection.readyState !== 1) {

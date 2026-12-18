@@ -105,6 +105,11 @@ appointmentSchema.index(
   },
 );
 
+// Admin listing patterns: newest-first default, plus status/payment filters over appointment dates.
+appointmentSchema.index({ createdAt: -1, _id: -1 });
+appointmentSchema.index({ status: 1, slotStart: 1, _id: 1 });
+appointmentSchema.index({ paymentStatus: 1, slotStart: 1, _id: 1 });
+
 export const Appointment =
   mongoose.models.Appointment ||
   mongoose.model<IAppointment>('Appointment', appointmentSchema);

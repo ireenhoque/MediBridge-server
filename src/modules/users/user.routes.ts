@@ -1,6 +1,13 @@
 import express, { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { ObjectId, type Db } from 'mongodb';
 import { z } from 'zod';
+import { USER_ROLES } from '../../types/auth.js';
+import {
+  booleanQuerySchema,
+  buildPaginationMetadata,
+  escapeRegex,
+  paginationQuerySchema,
+} from '../../utils/pagination.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import {
   createImgbbGateway,
@@ -17,6 +24,15 @@ const updateProfileSchema = z.object({
   phone: z.string().trim().max(30).optional(),
   bio: z.string().trim().max(1000).optional(),
 });
+
+const adminUserListQuerySchema = paginationQuerySchema
+  .extend({
+    search: z.string().trim().max(100).optional(),
+    role: z.enum(USER_ROLES).optional(),
+    emailVerified: booleanQuerySchema.optional(),
+    verificationStatus: z.enum(['none', 'pending', 'verified', 'rejected']).optional(),
+  })
+  .strict();
 
 export function createUserRouter(
   db: Db,
@@ -214,13 +230,39 @@ export function createUserRouter(
   );
 
   // Admin: list users safely (excluding sensitive auth fields)
-  router.get('/admin/list', requireAuth, requireRole('admin'), async (_req, res, next) => {
+  router.get('/admin/list', requireAuth, requireRole('admin'), async (req, res, next) => {
     try {
-      const users = await db
-        .collection('user')
-        .find(
-          {},
-          {
+      const parsed = adminUserListQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          message: 'Invalid user query parameters.',
+          errors: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const { search, role, emailVerified, verificationStatus, page, limit } = parsed.data;
+      const filter: Record<string, unknown> = {};
+      if (search) {
+        const regex = new RegExp(escapeRegex(search), 'i');
+        filter.$or = [{ name: regex }, { email: regex }];
+      }
+      if (role) {
+        filter.role = role;
+      }
+      if (emailVerified !== undefined) {
+        filter.emailVerified = emailVerified;
+      }
+      if (verificationStatus) {
+        filter.verificationStatus = verificationStatus;
+      }
+
+      const collection = db.collection('user');
+      const skip = (page - 1) * limit;
+      const [users, total] = await Promise.all([
+        collection
+          .find(filter, {
             projection: {
               _id: 1,
               id: 1,
@@ -231,10 +273,13 @@ export function createUserRouter(
               emailVerified: 1,
               createdAt: 1,
             },
-          },
-        )
-        .sort({ createdAt: -1 })
-        .toArray();
+          })
+          .sort({ createdAt: -1, _id: -1 })
+          .skip(skip)
+          .limit(limit)
+          .toArray(),
+        collection.countDocuments(filter),
+      ]);
 
       res.status(200).json({
         success: true,
@@ -247,6 +292,7 @@ export function createUserRouter(
           emailVerified: Boolean(u.emailVerified),
           createdAt: u.createdAt ?? null,
         })),
+        pagination: buildPaginationMetadata(page, limit, total),
       });
     } catch (error) {
       next(error);
