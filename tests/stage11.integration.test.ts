@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import type { Server } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createAuth, type AuthInstance } from '../src/config/auth.js';
 import { closeDatabase, connectDatabase } from '../src/config/database.js';
@@ -12,6 +12,7 @@ import { healthAssistantRequestSchema } from '../src/modules/ai/ai.validation.js
 import {
   AiServiceError,
   createGeminiGateway,
+  parseAiJsonResponse,
   type AiGateway,
 } from '../src/modules/ai/gemini.service.js';
 import { Department } from '../src/modules/departments/department.model.js';
@@ -650,5 +651,99 @@ describe('Stage 11 — Gemini AI Health Assistant', () => {
       name: 'AiServiceError',
       statusCode: 503,
     });
+  });
+
+  it('Classifies provider 503, 500, 404, 429, and network errors safely with redacted diagnostics', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const makeGatewayForError = (err: unknown) =>
+      createGeminiGateway({
+        client: {
+          models: {
+            generateContent: async () => {
+              throw err;
+            },
+          },
+        } as unknown as Parameters<typeof createGeminiGateway>[0]['client'],
+      });
+
+    try {
+      await expect(
+        makeGatewayForError(Object.assign(new Error('Service unavailable'), { status: 503 }))
+          .generateHealthGuidance({
+            message: 'Patient secret symptom query',
+            history: [],
+            availableDepartments: [],
+          }),
+      ).rejects.toMatchObject({ name: 'AiServiceError', statusCode: 503 });
+
+      await expect(
+        makeGatewayForError(Object.assign(new Error('Internal error'), { status: 500 }))
+          .generateHealthGuidance({
+            message: 'Patient secret symptom query',
+            history: [],
+            availableDepartments: [],
+          }),
+      ).rejects.toMatchObject({ name: 'AiServiceError', statusCode: 502 });
+
+      await expect(
+        makeGatewayForError(Object.assign(new Error('Model not found'), { status: 404 }))
+          .generateHealthGuidance({
+            message: 'Patient secret symptom query',
+            history: [],
+            availableDepartments: [],
+          }),
+      ).rejects.toMatchObject({ name: 'AiServiceError', statusCode: 503 });
+
+      await expect(
+        makeGatewayForError(Object.assign(new Error('Quota exceeded'), { status: 429 }))
+          .generateHealthGuidance({
+            message: 'Patient secret symptom query',
+            history: [],
+            availableDepartments: [],
+          }),
+      ).rejects.toMatchObject({ name: 'AiServiceError', statusCode: 429 });
+
+      const netErr = Object.assign(new TypeError('fetch failed'), {
+        cause: { code: 'ECONNREFUSED' },
+      });
+      await expect(
+        makeGatewayForError(netErr).generateHealthGuidance({
+          message: 'Patient secret symptom query',
+          history: [],
+          availableDepartments: [],
+        }),
+      ).rejects.toMatchObject({ name: 'AiServiceError', statusCode: 503 });
+
+      expect(errorSpy).toHaveBeenCalledTimes(5);
+      const loggedText = JSON.stringify(errorSpy.mock.calls);
+      expect(loggedText).not.toContain('Patient secret symptom query');
+      expect(loggedText).not.toContain('AIza');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('Parses fenced, malformed, and partial Gemini JSON responses safely', () => {
+    const fenced = parseAiJsonResponse(
+      '```json\n{"reply":"Stay hydrated.","recommendedDepartmentSlug":"General-Medicine","urgency":"prompt_evaluation"}\n```',
+    );
+    expect(fenced).toEqual({
+      reply: 'Stay hydrated.',
+      recommendedDepartmentSlug: 'general-medicine',
+      urgency: 'prompt_evaluation',
+    });
+
+    const malformed = parseAiJsonResponse('Plain educational text without JSON');
+    expect(malformed).toEqual({
+      reply: 'Plain educational text without JSON',
+      recommendedDepartmentSlug: null,
+      urgency: 'routine',
+    });
+
+    const partial = parseAiJsonResponse('{"reply":"","urgency":"invalid_level"}');
+    expect(partial.reply).toContain('cannot diagnose conditions');
+    expect(partial.recommendedDepartmentSlug).toBeNull();
+    expect(partial.urgency).toBe('routine');
   });
 });

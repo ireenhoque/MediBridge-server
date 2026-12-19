@@ -51,7 +51,7 @@ export class AiServiceError extends Error {
   }
 }
 
-function parseAiJsonResponse(rawText: string): AiAssistantOutput {
+export function parseAiJsonResponse(rawText: string): AiAssistantOutput {
   const cleaned = rawText
     .trim()
     .replace(/^```json\s*/i, '')
@@ -171,16 +171,42 @@ export function createGeminiGateway(options: GeminiGatewayOptions = {}): AiGatew
         if (err instanceof AiServiceError) {
           throw err;
         }
+
         const isAbort =
           controller.signal.aborted ||
           (err instanceof Error && err.name === 'AbortError');
-        const status =
+        const rawStatus =
           err && typeof err === 'object' && 'status' in err
             ? Number((err as { status?: number }).status)
-            : 502;
+            : err && typeof err === 'object' && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : NaN;
+        const status = Number.isFinite(rawStatus) ? rawStatus : undefined;
+        const errorName = err instanceof Error ? err.name : 'UnknownError';
+        const rawCode =
+          err && typeof err === 'object' && 'cause' in err &&
+          (err as { cause?: { code?: unknown } }).cause?.code !== undefined
+            ? (err as { cause?: { code?: unknown } }).cause?.code
+            : err && typeof err === 'object' && 'code' in err
+              ? (err as { code?: unknown }).code
+              : undefined;
+        const errorCode =
+          typeof rawCode === 'string' || typeof rawCode === 'number'
+            ? String(rawCode).slice(0, 40)
+            : undefined;
         const errMessage = err instanceof Error ? err.message.toLowerCase() : '';
 
+        const logDiagnostic = (category: string) => {
+          console.error('[AI] Gemini request failed', {
+            category,
+            ...(status !== undefined ? { status } : {}),
+            errorName,
+            ...(errorCode !== undefined ? { errorCode } : {}),
+          });
+        };
+
         if (isAbort || status === 408 || status === 504) {
+          logDiagnostic('timeout');
           throw new AiServiceError(
             'AI Health Assistant request timed out. Please try again shortly.',
             504,
@@ -192,23 +218,63 @@ export function createGeminiGateway(options: GeminiGatewayOptions = {}): AiGatew
           (status === 400 &&
             (errMessage.includes('api key') || errMessage.includes('api_key_invalid')))
         ) {
+          logDiagnostic('auth_error');
           throw new AiServiceError(
             'AI Health Assistant is currently unavailable because the Gemini API key is invalid or unauthorized.',
             503,
           );
         }
         if (status === 404) {
+          logDiagnostic('model_not_found');
           throw new AiServiceError(
             'AI Health Assistant is currently unavailable because the configured Gemini model is not found or unsupported.',
             503,
           );
         }
         if (status === 429) {
+          logDiagnostic('rate_limit');
           throw new AiServiceError(
             'AI service is temporarily busy. Please try again shortly.',
             429,
           );
         }
+        if (
+          status === 503 ||
+          errMessage.includes('overloaded') ||
+          errMessage.includes('unavailable')
+        ) {
+          logDiagnostic('provider_unavailable');
+          throw new AiServiceError(
+            'AI service is temporarily unavailable. Please try again shortly.',
+            503,
+          );
+        }
+        if (status === 500) {
+          logDiagnostic('provider_error');
+          throw new AiServiceError(
+            'AI service is temporarily unavailable. Please try again shortly.',
+            502,
+          );
+        }
+
+        const isNetworkError =
+          (err instanceof TypeError && errMessage.includes('fetch')) ||
+          (errorCode !== undefined &&
+            ['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'EAI_AGAIN'].includes(
+              errorCode,
+            )) ||
+          errMessage.includes('fetch failed') ||
+          errMessage.includes('network');
+
+        if (isNetworkError) {
+          logDiagnostic('network_error');
+          throw new AiServiceError(
+            'Unable to reach the AI service right now. Please try again shortly.',
+            503,
+          );
+        }
+
+        logDiagnostic('unexpected_error');
         throw new AiServiceError(
           'Unable to process your request with the AI assistant right now.',
           502,
