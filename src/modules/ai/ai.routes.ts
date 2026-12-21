@@ -1,4 +1,8 @@
 import { Router, type RequestHandler } from 'express';
+import {
+  pruneExpiredRateLimitEntries,
+  type RateLimitConfig,
+} from '../../utils/rateLimit.js';
 import { Department } from '../departments/department.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import { healthAssistantRequestSchema } from './ai.validation.js';
@@ -127,28 +131,7 @@ function buildEmergencyFallbackReply(isSelfHarm: boolean): string {
   );
 }
 
-export function pruneExpiredRateLimitEntries(
-  requestLog: Map<string, number[]>,
-  now: number,
-  windowMs: number,
-): number {
-  let removed = 0;
-  for (const [userId, timestamps] of requestLog.entries()) {
-    const active = timestamps.filter((ts) => now - ts < windowMs);
-    if (active.length === 0) {
-      requestLog.delete(userId);
-      removed += 1;
-    } else if (active.length !== timestamps.length) {
-      requestLog.set(userId, active);
-    }
-  }
-  return removed;
-}
-
-export interface RateLimitConfig {
-  windowMs: number;
-  maxRequests: number;
-}
+export { pruneExpiredRateLimitEntries, type RateLimitConfig };
 
 export function createAiRouter(
   aiGateway: AiGateway,

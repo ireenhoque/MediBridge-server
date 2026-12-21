@@ -31,6 +31,7 @@ import {
 import { createStripeGateway, type StripeGateway } from './modules/payments/stripe.service.js';
 import { createReviewRouter } from './modules/reviews/review.routes.js';
 import { createSlotRouter } from './modules/slots/slot.routes.js';
+import { createSupportRouter } from './modules/support/support.routes.js';
 import { createUserRouter } from './modules/users/user.routes.js';
 import { createImgbbGateway, type ImageUploadGateway } from './modules/users/imgbb.service.js';
 import { createSavedSpecialistRouter } from './modules/wishlist/savedSpecialist.routes.js';
@@ -116,6 +117,7 @@ export function createApp(
   app.use('/api/analytics', createAnalyticsRouter(requireAuth, requireRole, db));
   app.use('/api/reviews', createReviewRouter(requireAuth, requireRole));
   app.use('/api/saved-specialists', createSavedSpecialistRouter(requireAuth, requireRole));
+  app.use('/api/support', createSupportRouter());
   app.use('/api/ai', createAiRouter(aiGateway, requireAuth));
 
   // Admin routes

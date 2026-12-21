@@ -1,8 +1,10 @@
 import { Router, type RequestHandler } from 'express';
 import type { Db } from 'mongodb';
 import { Appointment } from '../appointments/appointment.model.js';
+import { Department } from '../departments/department.model.js';
 import { DoctorProfile } from '../doctors/doctor.model.js';
 import { Payment } from '../payments/payment.model.js';
+import { Review } from '../reviews/review.model.js';
 
 const DHAKA_TIMEZONE = 'Asia/Dhaka';
 
@@ -30,6 +32,31 @@ export function createAnalyticsRouter(
 ): Router {
   const router = Router();
 
+  // Public database-backed platform metrics for homepage display
+  router.get('/public', async (_req, res, next) => {
+    try {
+      const [verifiedSpecialists, activeDepartments, completedConsultations, totalReviews] =
+        await Promise.all([
+          DoctorProfile.countDocuments({ verificationStatus: 'verified', isActive: true }),
+          Department.countDocuments({ isActive: true }),
+          Appointment.countDocuments({ status: 'completed' }),
+          Review.countDocuments({}),
+        ]);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          verifiedSpecialists,
+          activeDepartments,
+          completedConsultations,
+          totalReviews,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Challenge 1: MongoDB Aggregation Pipeline ($match, $group, $project)
   router.get('/operator', requireAuth, requireRole('operator'), async (req, res, next) => {
     try {
@@ -42,30 +69,7 @@ export function createAnalyticsRouter(
         return;
       }
 
-      const [revenueAgg, monthlyRevenueAgg, monthlyAgg, ratingAgg] = await Promise.all([
-        Payment.aggregate<{ totalRevenue: number; paidPayments: number }>([
-          {
-            $match: {
-              doctorId: doctor._id,
-              status: 'paid',
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalRevenue: { $sum: '$amount' },
-              paidPayments: { $sum: 1 },
-            },
-          },
-          {
-            $project: {
-              _id: 0,
-              totalRevenue: 1,
-              paidPayments: 1,
-            },
-          },
-        ]),
-
+      const [monthlyRevenueAgg, monthlyAgg, ratingAgg] = await Promise.all([
         Payment.aggregate<MonthlyRevenueMetric>([
           {
             $match: {
@@ -169,15 +173,16 @@ export function createAnalyticsRouter(
         ]),
       ]);
 
-      const revenueStats = revenueAgg[0] ?? { totalRevenue: 0, paidPayments: 0 };
+      const totalRevenue = monthlyRevenueAgg.reduce((sum, item) => sum + item.revenue, 0);
+      const paidPayments = monthlyRevenueAgg.reduce((sum, item) => sum + item.paidPayments, 0);
       const ratingStats = ratingAgg[0] ?? { averageRating: 0, reviewCount: 0 };
 
       res.status(200).json({
         success: true,
         data: {
           doctorId: String(doctor._id),
-          totalRevenue: revenueStats.totalRevenue,
-          paidPayments: revenueStats.paidPayments,
+          totalRevenue,
+          paidPayments,
           averageRating: ratingStats.averageRating,
           reviewCount: ratingStats.reviewCount,
           monthlyAppointments: monthlyAgg,

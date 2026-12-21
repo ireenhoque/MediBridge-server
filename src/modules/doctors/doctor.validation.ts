@@ -22,17 +22,21 @@ export const verifyDoctorSchema = z.object({
   verificationStatus: z.enum(['pending', 'verified', 'rejected']),
 });
 
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
 export const doctorQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   department: z.string().trim().max(80).optional(),
   location: z.string().trim().max(100).optional(),
-  minFee: z.coerce.number().min(0).optional(),
-  maxFee: z.coerce.number().min(0).optional(),
-  sort: z
-    .enum(['newest', 'fee-asc', 'fee-desc', 'exp-desc', 'rating-desc'])
-    .default('newest'),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(9),
+  minFee: z.preprocess(emptyToUndefined, z.coerce.number().min(0).optional()),
+  maxFee: z.preprocess(emptyToUndefined, z.coerce.number().min(0).optional()),
+  sort: z.preprocess(
+    emptyToUndefined,
+    z.enum(['newest', 'fee-asc', 'fee-desc', 'exp-desc', 'rating-desc']).default('newest'),
+  ),
+  page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1)),
+  limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(50).default(9)),
 });
 
 export const adminDoctorQuerySchema = paginationQuerySchema
