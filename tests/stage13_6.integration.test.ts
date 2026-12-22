@@ -771,7 +771,16 @@ describe('Stage 13.6 — Admin Management & Scalability', () => {
       hasPreviousPage: false,
     });
     expect(Object.keys(defaultJson.data[0]).sort()).toEqual(
-      ['createdAt', 'email', 'emailVerified', 'id', 'name', 'role', 'verificationStatus'].sort(),
+      [
+        'accountStatus',
+        'createdAt',
+        'email',
+        'emailVerified',
+        'id',
+        'name',
+        'role',
+        'verificationStatus',
+      ].sort(),
     );
     expect(defaultJson.data[0].password).toBeUndefined();
 

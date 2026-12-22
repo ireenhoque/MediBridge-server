@@ -33,20 +33,20 @@ async function performConnect(uriOverride?: string): Promise<DatabaseConnectionR
   const dbName = parsedUri.pathname.replace(/^\//, '') || 'medibridge_app';
 
   try {
-    if (!mongoClient) {
-      mongoClient = new MongoClient(uri);
-      await mongoClient.connect();
-      mongoDb = mongoClient.db(dbName);
-      await mongoDb.command({ ping: 1 });
-      await ensureUserCollectionIndexes(mongoDb);
-    }
-
     if (mongoose.connection.readyState !== 1) {
       await mongoose.connect(uri, { dbName });
     }
 
+    if (!mongoClient) {
+      const client = mongoose.connection.getClient() as unknown as MongoClient;
+      mongoClient = client;
+      mongoDb = client.db(dbName);
+      await mongoDb.command({ ping: 1 });
+      await ensureUserCollectionIndexes(mongoDb);
+    }
+
     isConnected = true;
-    return { client: mongoClient, db: mongoDb! };
+    return { client: mongoClient!, db: mongoDb! };
   } catch (error) {
     await closeDatabase().catch(() => undefined);
     throw error;
@@ -88,17 +88,10 @@ export function getMongoDb(): Db {
 
 export async function closeDatabase(): Promise<void> {
   isConnected = false;
+  mongoClient = null;
+  mongoDb = null;
 
-  try {
-    if (mongoose.connection.readyState !== 0) {
-      await mongoose.disconnect();
-    }
-  } finally {
-    if (mongoClient) {
-      const client = mongoClient;
-      mongoClient = null;
-      mongoDb = null;
-      await client.close().catch(() => undefined);
-    }
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
   }
 }

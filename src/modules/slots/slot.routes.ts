@@ -107,6 +107,7 @@ export function createSlotRouter(
         _id: doctorId,
         verificationStatus: 'verified',
         isActive: true,
+        isAccountSuspended: { $ne: true },
       }).lean();
 
       if (!doctor) {

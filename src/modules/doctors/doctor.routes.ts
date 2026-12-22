@@ -51,6 +51,7 @@ export function createDoctorRouter(
       const filter: Record<string, unknown> = {
         verificationStatus: 'verified',
         isActive: true,
+        isAccountSuspended: { $ne: true },
       };
 
       if (department && department !== 'all') {
@@ -207,6 +208,7 @@ export function createDoctorRouter(
           _id: id,
           verificationStatus: 'verified',
           isActive: true,
+          isAccountSuspended: { $ne: true },
         },
         PUBLIC_DOCTOR_PROJECTION,
       ).lean();

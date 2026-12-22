@@ -1,9 +1,18 @@
 import { mongodbAdapter } from '@better-auth/mongo-adapter';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import type { Db, MongoClient } from 'mongodb';
+import { ObjectId, type Db, type MongoClient } from 'mongodb';
 import { PUBLIC_REGISTER_ROLES, type UserRole } from '../types/auth.js';
 import { env, isGoogleOAuthConfigured } from './env.js';
+
+export function isSessionInvalidated(sessionCreatedAt: unknown, invalidatedAt: unknown): boolean {
+  if (!invalidatedAt) return false;
+  const invalidatedMs = new Date(invalidatedAt as string | number | Date).getTime();
+  if (Number.isNaN(invalidatedMs)) return false;
+  const createdMs = new Date(sessionCreatedAt as string | number | Date).getTime();
+  if (Number.isNaN(createdMs)) return true;
+  return createdMs <= invalidatedMs;
+}
 
 export function validatePasswordStrength(password: unknown): string | null {
   if (typeof password !== 'string' || password.length < 6) {
@@ -55,15 +64,27 @@ export function createAuth(db: Db, client?: MongoClient) {
           defaultValue: 'none',
           input: false,
         },
+        accountStatus: {
+          type: 'string',
+          required: false,
+          defaultValue: 'active',
+          input: false,
+        },
       },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === '/update-user') {
           const updateBody = (ctx.body ?? {}) as Record<string, unknown>;
-          if ('role' in updateBody || 'verificationStatus' in updateBody) {
+          if (
+            'role' in updateBody ||
+            'verificationStatus' in updateBody ||
+            'accountStatus' in updateBody ||
+            'sessionsInvalidatedAt' in updateBody ||
+            'accountStatusVersion' in updateBody
+          ) {
             throw new APIError('FORBIDDEN', {
-              message: 'Changing your own role or verification status is not allowed.',
+              message: 'Changing your own role, verification status, or account status is not allowed.',
             });
           }
           return;
@@ -97,6 +118,31 @@ export function createAuth(db: Db, client?: MongoClient) {
           }
         }
       }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/get-session' || !ctx.request) {
+          return;
+        }
+        const returned = ctx.context.returned as
+          | { session?: { createdAt?: unknown }; user?: { id?: string } }
+          | null
+          | undefined;
+        if (!returned?.user?.id || !returned?.session) {
+          return;
+        }
+
+        const filters: Record<string, unknown>[] = [{ id: returned.user.id }];
+        if (ObjectId.isValid(returned.user.id)) {
+          filters.push({ _id: new ObjectId(returned.user.id) });
+        }
+        const dbUser = await db.collection('user').findOne({ $or: filters });
+        if (
+          dbUser &&
+          (dbUser.accountStatus === 'suspended' ||
+            isSessionInvalidated(returned.session.createdAt, dbUser.sessionsInvalidatedAt))
+        ) {
+          return ctx.json(null);
+        }
+      }),
     },
     databaseHooks: {
       user: {
@@ -111,16 +157,39 @@ export function createAuth(db: Db, client?: MongoClient) {
                 ...user,
                 role: safeRole,
                 verificationStatus: safeRole === 'operator' ? 'pending' : 'none',
+                accountStatus: 'active',
               },
             };
           },
         },
         update: {
           before: async (user) => {
-            if ('role' in user || 'verificationStatus' in user) {
+            if (
+              'role' in user ||
+              'verificationStatus' in user ||
+              'accountStatus' in user ||
+              'sessionsInvalidatedAt' in user ||
+              'accountStatusVersion' in user
+            ) {
               throw new APIError('FORBIDDEN', {
                 message:
-                  'User role and verification status cannot be modified through self-service profile updates.',
+                  'User role, verification status, and account status cannot be modified through self-service profile updates.',
+              });
+            }
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            const filters: Record<string, unknown>[] = [{ id: session.userId }];
+            if (ObjectId.isValid(session.userId)) {
+              filters.push({ _id: new ObjectId(session.userId) });
+            }
+            const dbUser = await db.collection('user').findOne({ $or: filters });
+            if (dbUser && dbUser.accountStatus === 'suspended') {
+              throw new APIError('FORBIDDEN', {
+                message: 'Your account has been suspended. Please contact support.',
               });
             }
           },

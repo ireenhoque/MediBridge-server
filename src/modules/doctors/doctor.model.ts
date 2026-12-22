@@ -20,6 +20,7 @@ export interface IDoctorProfile extends Document {
   consultationType: ConsultationType;
   verificationStatus: DoctorVerificationStatus;
   isActive: boolean;
+  isAccountSuspended: boolean;
   averageRating: number;
   reviewCount: number;
   createdAt: Date;
@@ -54,6 +55,7 @@ const doctorProfileSchema = new Schema<IDoctorProfile>(
       index: true,
     },
     isActive: { type: Boolean, default: true, index: true },
+    isAccountSuspended: { type: Boolean, default: false, index: true },
     averageRating: { type: Number, default: 0, min: 0, max: 5 },
     reviewCount: { type: Number, default: 0, min: 0 },
   },

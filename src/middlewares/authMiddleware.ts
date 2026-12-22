@@ -1,8 +1,13 @@
 import { fromNodeHeaders } from 'better-auth/node';
 import type { NextFunction, Request, Response } from 'express';
 import { ObjectId, type Db } from 'mongodb';
-import type { AuthInstance } from '../config/auth.js';
-import { USER_ROLES, type UserRole, type VerificationStatus } from '../types/auth.js';
+import { isSessionInvalidated, type AuthInstance } from '../config/auth.js';
+import {
+  USER_ROLES,
+  type AccountStatus,
+  type UserRole,
+  type VerificationStatus,
+} from '../types/auth.js';
 
 function normalizeRole(value: unknown): UserRole {
   if (typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value)) {
@@ -16,6 +21,10 @@ function normalizeVerificationStatus(value: unknown): VerificationStatus {
     return value;
   }
   return 'none';
+}
+
+function normalizeAccountStatus(value: unknown): AccountStatus {
+  return value === 'suspended' ? 'suspended' : 'active';
 }
 
 export function createAuthGuards(auth: AuthInstance, db: Db) {
@@ -48,12 +57,30 @@ export function createAuthGuards(auth: AuthInstance, db: Db) {
         return;
       }
 
+      const accountStatus = normalizeAccountStatus(dbUser.accountStatus);
+      if (accountStatus === 'suspended') {
+        res.status(403).json({
+          success: false,
+          message: 'Your account has been suspended. Please contact support.',
+        });
+        return;
+      }
+
+      if (isSessionInvalidated(session.session.createdAt, dbUser.sessionsInvalidatedAt)) {
+        res.status(401).json({
+          success: false,
+          message: 'Your session has been invalidated. Please sign in again.',
+        });
+        return;
+      }
+
       req.user = {
         id: userId,
         name: String(dbUser.name ?? session.user.name ?? ''),
         email: String(dbUser.email ?? session.user.email ?? ''),
         role: normalizeRole(dbUser.role),
         verificationStatus: normalizeVerificationStatus(dbUser.verificationStatus),
+        accountStatus,
         image: (dbUser.image as string | null | undefined) ?? session.user.image ?? null,
         emailVerified: Boolean(dbUser.emailVerified ?? session.user.emailVerified),
       };

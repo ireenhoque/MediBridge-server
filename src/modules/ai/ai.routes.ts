@@ -217,6 +217,7 @@ export function createAiRouter(
             departmentSlug: matchedDept.slug,
             verificationStatus: 'verified',
             isActive: true,
+            isAccountSuspended: { $ne: true },
           })
             .select('_id fullName specialty consultationFee location clinicName averageRating reviewCount')
             .sort({ averageRating: -1 })

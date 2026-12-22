@@ -52,6 +52,7 @@ export function createAppointmentRouter(
         _id: doctorId,
         verificationStatus: 'verified',
         isActive: true,
+        isAccountSuspended: { $ne: true },
       }).lean();
 
       if (!doctor) {

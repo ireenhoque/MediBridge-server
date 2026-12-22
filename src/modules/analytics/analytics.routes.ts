@@ -37,7 +37,11 @@ export function createAnalyticsRouter(
     try {
       const [verifiedSpecialists, activeDepartments, completedConsultations, totalReviews] =
         await Promise.all([
-          DoctorProfile.countDocuments({ verificationStatus: 'verified', isActive: true }),
+          DoctorProfile.countDocuments({
+            verificationStatus: 'verified',
+            isActive: true,
+            isAccountSuspended: { $ne: true },
+          }),
           Department.countDocuments({ isActive: true }),
           Appointment.countDocuments({ status: 'completed' }),
           Review.countDocuments({}),

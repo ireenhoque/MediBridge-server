@@ -6,12 +6,16 @@ export type PublicRegisterRole = (typeof PUBLIC_REGISTER_ROLES)[number];
 
 export type VerificationStatus = 'none' | 'pending' | 'verified' | 'rejected';
 
+export const ACCOUNT_STATUSES = ['active', 'suspended'] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
 export interface AuthenticatedUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
   verificationStatus: VerificationStatus;
+  accountStatus: AccountStatus;
   image?: string | null;
   emailVerified: boolean;
 }
